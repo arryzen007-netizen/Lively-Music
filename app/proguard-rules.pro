@@ -1,0 +1,4 @@
+-dontwarn org.mozilla.javascript.**
+-dontwarn org.jsoup.**
+-dontwarn org.schabi.newpipe.extractor.**
+-keep class com.ryzen.livelymusic.** { *; }
