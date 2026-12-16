@@ -18,8 +18,10 @@ kotlin {
 sourceSets {
     main {
         kotlin {
+            srcDir("src/main/kotlin")
             srcDir("../app/src/main/kotlin")
             include(
+                "com/ryzen/livelymusic/desktop/**",
                 "com/ryzen/livelymusic/data/model/**",
                 "com/ryzen/livelymusic/data/network/**",
                 "com/ryzen/livelymusic/data/source/HqCatalogSource.kt",
@@ -27,7 +29,6 @@ sourceSets {
                 "com/ryzen/livelymusic/data/source/SpotifyImportRepository.kt",
                 "com/ryzen/livelymusic/data/source/LyricsRepository.kt",
             )
-            srcDir("src/main/kotlin")
         }
     }
 }
@@ -53,13 +54,19 @@ compose.desktop {
     application {
         mainClass = "com.ryzen.livelymusic.desktop.MainDesktopKt"
         nativeDistributions {
-            targetFormats(TargetFormat.AppImage)
+            targetFormats(TargetFormat.Msi, TargetFormat.AppImage)
             packageName = "Lively Music"
             packageVersion = "1.4.0"
             vendor = "ryzen"
             description = "App created by ryzen"
             copyright = "App created by ryzen"
+            includeAllModules = true
             windows {
+                perUserInstall = true
+                menu = true
+                shortcut = true
+                menuGroup = "Lively Music"
+                upgradeUuid = "8f4b2c19-7a3e-4d1f-9b0a-2e6c8a1f5d70"
                 iconFile.set(project.file("src/main/resources/lively_logo.ico"))
             }
         }
