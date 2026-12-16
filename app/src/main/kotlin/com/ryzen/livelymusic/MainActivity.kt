@@ -47,6 +47,7 @@ import com.ryzen.livelymusic.ui.AppDestination
 import com.ryzen.livelymusic.ui.MainViewModel
 import com.ryzen.livelymusic.ui.components.AddToPlaylistDialog
 import com.ryzen.livelymusic.ui.components.CreatePlaylistDialog
+import com.ryzen.livelymusic.ui.components.EqualizerSheetDialog
 import com.ryzen.livelymusic.ui.components.GlassBottomNavBar
 import com.ryzen.livelymusic.ui.components.GlassMiniPlayer
 import com.ryzen.livelymusic.ui.components.ImportSpotifyPlaylistDialog
@@ -61,6 +62,7 @@ import com.ryzen.livelymusic.ui.theme.LivelyMusicTheme
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,14 +93,24 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
     val likedTracks by viewModel.libraryStore.likedTracks.collectAsState()
     val recentTracks by viewModel.libraryStore.recentTracks.collectAsState()
     val playlists by viewModel.libraryStore.playlists.collectAsState()
+    val downloadedTracks by viewModel.libraryStore.downloadedTracks.collectAsState()
+    val downloadedIdSet by viewModel.libraryStore.downloadedIdSet.collectAsState()
     val searchHistory by viewModel.libraryStore.searchHistory.collectAsState()
     val likedIdSet by viewModel.libraryStore.likedIdSet.collectAsState()
     val audioQuality by viewModel.libraryStore.audioQuality.collectAsState()
     val glassIntensity by viewModel.libraryStore.glassIntensity.collectAsState()
+    val themePreset by viewModel.libraryStore.themePreset.collectAsState()
     val dynamicArtworkGlow by viewModel.libraryStore.dynamicArtworkGlow.collectAsState()
+    val crossfadeSeconds by viewModel.libraryStore.crossfadeSeconds.collectAsState()
+    val cacheSizeMb by viewModel.libraryStore.cacheSizeMb.collectAsState()
+    val cacheUsedBytes by viewModel.audioCacheManager.usedBytes.collectAsState()
+    val eqUiState by viewModel.audioEffectsManager.uiState.collectAsState()
+    val downloadProgress by viewModel.downloadManager.activeProgress.collectAsState()
+    val downloadStatusMsg by viewModel.downloadManager.statusMessage.collectAsState()
 
     var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
     var showFullPlayer by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
     var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showImportSpotifyDialog by remember { mutableStateOf(false) }
@@ -111,7 +123,13 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
         }
     }
 
-    // Politely request notification permission on Android 13+ once
+    LaunchedEffect(downloadStatusMsg) {
+        if (downloadStatusMsg != null) {
+            delay(2_800L)
+            viewModel.downloadManager.clearStatusMessage()
+        }
+    }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) {}
@@ -132,18 +150,19 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
         backdropHazeState = backdropHazeState,
         contentHazeState = contentHazeState,
         glassIntensity = glassIntensity,
+        themePreset = themePreset,
     ) {
-        val bottomOverlayPadding = if (playerState.currentTrack != null) 186.dp else 108.dp
+        val bottomOverlayPadding = if (playerState.currentTrack != null) 190.dp else 112.dp
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // 1. Live ambient + artwork aura background (blurred by cards)
+            // 1. Live ambient + artwork aura background
             LivelyAmbientBackdrop(
                 artworkUrl = playerState.currentTrack?.artworkUrl,
                 dynamicGlowEnabled = dynamicArtworkGlow,
                 hazeState = backdropHazeState,
             )
 
-            // 2. Main screen content captured as haze source for floating bars & mini-player
+            // 2. Screen content captured for iOS Liquid Glass floating dock & sheets
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -154,23 +173,36 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         homeState = homeState,
                         recentTracks = recentTracks,
                         currentTrackId = playerState.currentTrack?.id,
+                        isPlaying = playerState.isPlaying,
+                        audioQuality = audioQuality,
                         likedIdSet = likedIdSet,
+                        downloadedIdSet = downloadedIdSet,
+                        downloadProgress = downloadProgress,
                         bottomOverlayPadding = bottomOverlayPadding,
                         onRefresh = viewModel::refreshHome,
                         onPlayTrack = { track, queue ->
                             viewModel.playbackController.playTrack(track, queue)
                         },
                         onToggleLike = viewModel.libraryStore::toggleLike,
+                        onDownloadTrack = viewModel.downloadManager::downloadTrack,
                         onEnqueueNext = viewModel.playbackController::enqueueNext,
                         onAddToPlaylist = { playlistTargetTrack = it },
                         onOpenSearch = { currentDestination = AppDestination.SEARCH },
+                        onQuickMoodQuery = { mood ->
+                            currentDestination = AppDestination.SEARCH
+                            viewModel.submitSearch(mood)
+                        },
+                        onOpenEqualizer = { showEqualizer = true },
                     )
 
                     AppDestination.SEARCH -> SearchScreen(
                         searchState = searchState,
                         searchHistory = searchHistory,
                         currentTrackId = playerState.currentTrack?.id,
+                        isPlaying = playerState.isPlaying,
                         likedIdSet = likedIdSet,
+                        downloadedIdSet = downloadedIdSet,
+                        downloadProgress = downloadProgress,
                         bottomOverlayPadding = bottomOverlayPadding,
                         onQueryChange = viewModel::updateSearchQuery,
                         onSubmitSearch = viewModel::submitSearch,
@@ -180,6 +212,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                             viewModel.playbackController.playTrack(track, queue)
                         },
                         onToggleLike = viewModel.libraryStore::toggleLike,
+                        onDownloadTrack = viewModel.downloadManager::downloadTrack,
                         onEnqueueNext = viewModel.playbackController::enqueueNext,
                         onAddToPlaylist = { playlistTargetTrack = it },
                     )
@@ -187,10 +220,14 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                     AppDestination.LIBRARY -> LibraryScreen(
                         likedTracks = likedTracks,
                         playlists = playlists,
+                        downloadedTracks = downloadedTracks,
                         localTracks = localTracks,
                         isScanningLocal = isScanningLocal,
                         likedIdSet = likedIdSet,
+                        downloadedIdSet = downloadedIdSet,
+                        downloadProgress = downloadProgress,
                         currentTrackId = playerState.currentTrack?.id,
+                        isPlaying = playerState.isPlaying,
                         bottomOverlayPadding = bottomOverlayPadding,
                         resolvePlaylistTracks = { pl -> viewModel.libraryStore.resolveTracks(pl.trackIds) },
                         onRefreshLocal = viewModel::refreshLocalAudio,
@@ -198,6 +235,9 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                             viewModel.playbackController.playTrack(track, queue)
                         },
                         onToggleLike = viewModel.libraryStore::toggleLike,
+                        onDownloadTrack = viewModel.downloadManager::downloadTrack,
+                        onDownloadPlaylist = viewModel.downloadManager::downloadAll,
+                        onDeleteDownload = viewModel.downloadManager::deleteDownload,
                         onEnqueueNext = viewModel.playbackController::enqueueNext,
                         onAddToPlaylist = { playlistTargetTrack = it },
                         onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
@@ -207,18 +247,46 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                     )
 
                     AppDestination.SETTINGS -> SettingsScreen(
+                        themePreset = themePreset,
                         glassIntensity = glassIntensity,
                         dynamicArtworkGlow = dynamicArtworkGlow,
                         audioQuality = audioQuality,
+                        crossfadeSeconds = crossfadeSeconds,
+                        cacheSizeMb = cacheSizeMb,
+                        cacheUsedBytes = cacheUsedBytes,
+                        eqConfig = eqUiState.config,
                         bottomOverlayPadding = bottomOverlayPadding,
+                        onSelectThemePreset = viewModel.libraryStore::setThemePreset,
                         onSelectGlassIntensity = viewModel.libraryStore::setGlassIntensity,
                         onToggleDynamicGlow = viewModel.libraryStore::setDynamicArtworkGlow,
                         onSelectAudioQuality = viewModel.libraryStore::setAudioQuality,
+                        onSelectCrossfadeSeconds = viewModel.libraryStore::setCrossfadeSeconds,
+                        onOpenEqualizer = { showEqualizer = true },
+                        onSelectCacheLimitMb = viewModel::setCacheLimitMb,
+                        onClearCache = viewModel::clearAudioCache,
                     )
                 }
             }
 
-            // 3. Floating error banner if playback encounters a transient stream issue
+            // 3. Transient status toast / error banners
+            downloadStatusMsg?.let { msg ->
+                LivelyGlassBox(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 16.dp, vertical = 96.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    useContentLayerBlur = true,
+                    accentTint = LivelyPalette.EmeraldGlow,
+                ) {
+                    Text(
+                        text = msg,
+                        color = LivelyPalette.TextPrimary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
             playerState.errorMessage?.let { err ->
                 LivelyGlassBox(
                     modifier = Modifier
@@ -244,7 +312,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 }
             }
 
-            // 4. Floating glass Mini-Player + Bottom Nav dock
+            // 4. Floating Apple Liquid Glass Mini-Player + Tab Bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -253,9 +321,12 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
             ) {
                 GlassMiniPlayer(
                     playerState = playerState,
+                    isDownloaded = playerState.currentTrack?.id in downloadedIdSet,
+                    downloadProgress = playerState.currentTrack?.id?.let { downloadProgress[it] },
                     onOpenPlayer = { showFullPlayer = true },
                     onTogglePlayPause = viewModel.playbackController::togglePlayPause,
                     onNext = viewModel.playbackController::skipNext,
+                    onDownload = viewModel.downloadManager::downloadTrack,
                 )
                 if (playerState.currentTrack != null) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -266,7 +337,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 )
             }
 
-            // 5. Full-screen Glass Now Playing Player with Synced Lyrics & Queue
+            // 5. Full-screen Apple Liquid Glass Now Playing Player
             AnimatedVisibility(
                 visible = showFullPlayer && playerState.currentTrack != null,
                 enter = slideInVertically { it },
@@ -274,7 +345,10 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
             ) {
                 NowPlayingOverlay(
                     playerState = playerState,
+                    audioQuality = audioQuality,
                     likedIdSet = likedIdSet,
+                    downloadedIdSet = downloadedIdSet,
+                    downloadProgress = downloadProgress,
                     onDismiss = { showFullPlayer = false },
                     onTogglePlayPause = viewModel.playbackController::togglePlayPause,
                     onSeekTo = viewModel.playbackController::seekTo,
@@ -283,9 +357,23 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                     onToggleShuffle = viewModel.playbackController::toggleShuffle,
                     onCycleRepeat = viewModel.playbackController::cycleRepeatMode,
                     onToggleLike = viewModel.libraryStore::toggleLike,
+                    onDownloadTrack = viewModel.downloadManager::downloadTrack,
                     onAddToPlaylist = { playlistTargetTrack = it },
                     onPlayFromQueue = { t -> viewModel.playbackController.playTrack(t) },
                     onSelectSleepTimer = viewModel.playbackController::setSleepTimer,
+                    onOpenEqualizer = { showEqualizer = true },
+                )
+            }
+
+            if (showEqualizer) {
+                EqualizerSheetDialog(
+                    state = eqUiState,
+                    onToggleEnabled = viewModel.audioEffectsManager::setEnabled,
+                    onSelectPreset = viewModel.audioEffectsManager::selectPreset,
+                    onChangeBandDb = viewModel.audioEffectsManager::setBandLevelDb,
+                    onChangeBassBoost = viewModel.audioEffectsManager::setBassBoost,
+                    onChangeVirtualizer = viewModel.audioEffectsManager::setVirtualizer,
+                    onDismiss = { showEqualizer = false },
                 )
             }
 

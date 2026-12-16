@@ -4,6 +4,9 @@
  */
 package com.ryzen.livelymusic.data.source
 
+import com.ryzen.livelymusic.data.model.AppThemePreset
+import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.data.model.formatDurationMs
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
@@ -65,9 +68,13 @@ class SpotifyImportRepositoryTest {
     }
 
     @Test
-    fun formatDurationMs_formatsCorrectly() {
+    fun formatDurationMs_andModels_workCorrectly() {
         assertEquals("0:00", formatDurationMs(0L))
         assertEquals("4:03", formatDurationMs(243_000L))
         assertEquals("1:01:05", formatDurationMs(3_665_000L))
+        assertEquals("0 MB", formatBytes(0L))
+        assertEquals("64.0 MB", formatBytes(64L * 1024L * 1024L))
+        assertEquals(6, AppThemePreset.entries.size)
+        assertEquals(320, AudioQualityPref.HIGH.targetBitrateKbps)
     }
 }

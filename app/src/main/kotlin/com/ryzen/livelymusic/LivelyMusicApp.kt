@@ -11,7 +11,10 @@ import com.ryzen.livelymusic.data.source.LyricsRepository
 import com.ryzen.livelymusic.data.source.OnlineMusicSource
 import com.ryzen.livelymusic.data.source.SpotifyImportRepository
 import com.ryzen.livelymusic.data.store.LibraryStore
+import com.ryzen.livelymusic.playback.AudioCacheManager
+import com.ryzen.livelymusic.playback.AudioEffectsManager
 import com.ryzen.livelymusic.playback.PlaybackController
+import com.ryzen.livelymusic.playback.TrackDownloadManager
 import okhttp3.OkHttpClient
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
@@ -31,6 +34,12 @@ class LivelyMusicApp : Application() {
         private set
     lateinit var libraryStore: LibraryStore
         private set
+    lateinit var audioCacheManager: AudioCacheManager
+        private set
+    lateinit var audioEffectsManager: AudioEffectsManager
+        private set
+    lateinit var downloadManager: TrackDownloadManager
+        private set
     lateinit var playbackController: PlaybackController
         private set
 
@@ -38,7 +47,7 @@ class LivelyMusicApp : Application() {
         super.onCreate()
         httpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
 
@@ -50,16 +59,20 @@ class LivelyMusicApp : Application() {
             )
         }
 
+        libraryStore = LibraryStore(this)
         onlineSource = OnlineMusicSource(httpClient)
         spotifyImportRepository = SpotifyImportRepository(httpClient, onlineSource)
         lyricsRepository = LyricsRepository(httpClient)
         localAudioRepository = LocalAudioRepository(this)
-        libraryStore = LibraryStore(this)
+        audioCacheManager = AudioCacheManager(this, libraryStore.cacheSizeMb.value)
+        audioEffectsManager = AudioEffectsManager(libraryStore)
+        downloadManager = TrackDownloadManager(this, httpClient, onlineSource, libraryStore)
         playbackController = PlaybackController(
             context = this,
             onlineSource = onlineSource,
             lyricsRepo = lyricsRepository,
             libraryStore = libraryStore,
+            audioCacheManager = audioCacheManager,
         )
     }
 }

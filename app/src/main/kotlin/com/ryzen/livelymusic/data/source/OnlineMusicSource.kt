@@ -161,10 +161,23 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 .mapNotNull { it.toTrackOrNull() }
                 .take(15)
 
+            val bitrate = picked.averageBitrate.coerceAtLeast(picked.bitrate / 1000)
+
+            // If 320k/256k tier is requested and primary source only yielded < 128 kbps, also probe Piped
+            if ((quality == AudioQualityPref.HIGH || quality == AudioQualityPref.HIGH_256) && bitrate in 1..127) {
+                val videoId = extractYouTubeId(track.streamPageUrl) ?: track.id.removePrefix("yt:")
+                val betterPiped = pipedInstances.firstNotNullOfOrNull { inst ->
+                    runCatching { fetchFromPiped(inst, videoId, quality) }.getOrNull()
+                }
+                if (betterPiped != null && betterPiped.bitrateKbps > bitrate) {
+                    return@withContext betterPiped.copy(relatedTracks = related)
+                }
+            }
+
             ResolvedAudio(
                 streamUrl = picked.content,
                 mimeType = picked.format?.mimeType ?: "audio/mp4",
-                bitrateKbps = picked.averageBitrate.coerceAtLeast(picked.bitrate / 1000),
+                bitrateKbps = bitrate,
                 relatedTracks = related,
             )
         }

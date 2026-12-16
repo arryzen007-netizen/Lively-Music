@@ -4,8 +4,12 @@
  */
 package com.ryzen.livelymusic.ui.screens
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,16 +30,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -58,9 +63,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,19 +77,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.RepeatMode
 import com.ryzen.livelymusic.data.model.SleepTimerOption
 import com.ryzen.livelymusic.data.model.Track
+import com.ryzen.livelymusic.data.model.TrackSource
 import com.ryzen.livelymusic.data.model.formatDurationMs
 import com.ryzen.livelymusic.playback.PlayerUiState
 import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
+import com.ryzen.livelymusic.ui.components.TrackDownloadActionButton
+import com.ryzen.livelymusic.ui.theme.LiquidEqualizerBars
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
+import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @Composable
 fun NowPlayingOverlay(
     playerState: PlayerUiState,
+    audioQuality: AudioQualityPref,
     likedIdSet: Set<String>,
+    downloadedIdSet: Set<String>,
+    downloadProgress: Map<String, Float>,
     onDismiss: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -89,26 +106,52 @@ fun NowPlayingOverlay(
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleLike: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onPlayFromQueue: (Track) -> Unit,
     onSelectSleepTimer: (SleepTimerOption) -> Unit,
+    onOpenEqualizer: () -> Unit,
 ) {
     val track = playerState.currentTrack ?: return
+    val haptic = LocalHapticFeedback.current
     val isLiked = track.id in likedIdSet
+    val isDownloaded = track.id in downloadedIdSet
+    val dlProgress = downloadProgress[track.id]
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Artwork, 1 = Lyrics, 2 = Queue
     var showSleepDialog by remember { mutableStateOf(false) }
+
+    // Apple Music style subtle scale-up while playing
+    val artworkScale by animateFloatAsState(
+        targetValue = if (playerState.isPlaying) 1.0f else 0.91f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow,
+        ),
+        label = "artPlayScale",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LivelyPalette.ObsidianBg),
+            .background(LivelyPalette.ObsidianBg)
+            .pointerInput(track.id) {
+                var totalDrag = 0f
+                detectVerticalDragGestures(
+                    onDragEnd = {
+                        if (totalDrag > 95f) onDismiss()
+                        totalDrag = 0f
+                    },
+                ) { _, dragAmount ->
+                    totalDrag += dragAmount
+                }
+            },
     ) {
         if (track.artworkUrl.isNotBlank()) {
             AsyncImage(
                 model = track.artworkUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = 0.42f,
+                alpha = 0.45f,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -118,8 +161,8 @@ fun NowPlayingOverlay(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xB3060913),
-                            Color(0xCC060913),
+                            Color(0xA6060913),
+                            Color(0xC8060913),
                             Color(0xF2060913),
                         ),
                     ),
@@ -134,7 +177,18 @@ fun NowPlayingOverlay(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top bar
+            // Apple drag handle
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.35f)),
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Top header bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -152,7 +206,7 @@ fun NowPlayingOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "NOW PLAYING • LIVELY MUSIC",
+                        text = "LIVELY MUSIC • RYZEN",
                         color = LivelyPalette.EmeraldGlow,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -160,13 +214,24 @@ fun NowPlayingOverlay(
                     )
                     Text(
                         text = buildString {
-                            append("by ryzen")
+                            append(audioQuality.shortBadge)
+                            append(" Lock")
                             if (playerState.streamBitrateKbps > 0) {
                                 append(" • ${playerState.streamBitrateKbps} kbps")
+                            }
+                            if (playerState.isCachedOrOffline || isDownloaded) {
+                                append(" • OFFLINE")
                             }
                         },
                         color = LivelyPalette.TextSecondary,
                         fontSize = 11.sp,
+                    )
+                }
+                IconButton(onClick = onOpenEqualizer) {
+                    Icon(
+                        imageVector = Icons.Rounded.Equalizer,
+                        contentDescription = "Equalizer",
+                        tint = LivelyPalette.EmeraldGlow,
                     )
                 }
                 IconButton(onClick = { showSleepDialog = true }) {
@@ -182,15 +247,15 @@ fun NowPlayingOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Mode switcher pill: Artwork / Lyrics / Queue
+            // Apple Liquid Glass mode pill: Artwork / Lyrics / Queue
             LivelyGlassBox(shape = RoundedCornerShape(999.dp)) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     val modes = listOf(
                         Triple(0, "Artwork", Icons.Rounded.Album),
                         Triple(1, "Lyrics", Icons.Rounded.Lyrics),
-                        Triple(2, "Queue (${playerState.queue.size})", Icons.Rounded.QueueMusic),
+                        Triple(2, "Queue (${playerState.queue.size})", Icons.AutoMirrored.Rounded.QueueMusic),
                     )
                     modes.forEach { (idx, title, icon) ->
                         val active = modeTab == idx
@@ -198,9 +263,9 @@ fun NowPlayingOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(
-                                    if (active) LivelyPalette.EmeraldGlow.copy(alpha = 0.22f) else Color.Transparent,
+                                    if (active) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.Transparent,
                                 )
-                                .clickable { modeTab = idx }
+                                .appleBounceClick { modeTab = idx }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -222,7 +287,7 @@ fun NowPlayingOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Center visual stage
             Box(
@@ -234,11 +299,12 @@ fun NowPlayingOverlay(
                 when (modeTab) {
                     0 -> {
                         LivelyGlassBox(
-                            shape = RoundedCornerShape(30.dp),
+                            shape = RoundedCornerShape(32.dp),
                             accentTint = LivelyPalette.CyanPrism,
                             modifier = Modifier
                                 .fillMaxWidth(0.88f)
-                                .height(310.dp),
+                                .height(308.dp)
+                                .scale(artworkScale),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -250,6 +316,22 @@ fun NowPlayingOverlay(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(22.dp),
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(12.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = 0.62f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                ) {
+                                    LiquidEqualizerBars(
+                                        isPlaying = playerState.isPlaying,
+                                        barCount = 6,
+                                        barWidth = 3.dp,
+                                        maxHeight = 16.dp,
+                                        color = LivelyPalette.EmeraldGlow,
+                                    )
+                                }
                             }
                         }
                     }
@@ -271,9 +353,9 @@ fun NowPlayingOverlay(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Title & quick actions
+            // Title & quick actions (Like + Download + Add to Playlist)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -295,7 +377,18 @@ fun NowPlayingOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = { onToggleLike(track) }) {
+                TrackDownloadActionButton(
+                    isOnlineTrack = track.source == TrackSource.ONLINE,
+                    isDownloaded = isDownloaded,
+                    downloadProgress = dlProgress,
+                    onDownloadClick = { onDownloadTrack(track) },
+                )
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleLike(track)
+                    },
+                ) {
                     Icon(
                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = "Like",
@@ -304,7 +397,7 @@ fun NowPlayingOverlay(
                 }
                 IconButton(onClick = { onAddToPlaylist(track) }) {
                     Icon(
-                        imageVector = Icons.Rounded.PlaylistAdd,
+                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                         contentDescription = "Add to playlist",
                         tint = LivelyPalette.CyanPrism,
                     )
@@ -334,12 +427,13 @@ fun NowPlayingOverlay(
                 },
                 onValueChangeFinished = {
                     dragging = false
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSeekTo((dragFraction * total).toLong())
                 },
                 colors = SliderDefaults.colors(
                     thumbColor = LivelyPalette.EmeraldGlow,
                     activeTrackColor = LivelyPalette.EmeraldGlow,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                    inactiveTrackColor = Color.White.copy(alpha = 0.20f),
                 ),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -361,10 +455,10 @@ fun NowPlayingOverlay(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Transport controls inside frosted glass capsule
+            // Transport controls inside Apple Liquid Glass capsule
             LivelyGlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(30.dp),
                 accentTint = LivelyPalette.EmeraldGlow,
             ) {
                 Row(
@@ -398,7 +492,7 @@ fun NowPlayingOverlay(
                                     colors = listOf(LivelyPalette.EmeraldGlow, LivelyPalette.CyanPrism),
                                 ),
                             )
-                            .clickable(onClick = onTogglePlayPause),
+                            .appleBounceClick(onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (playerState.isBuffering) {
@@ -439,7 +533,7 @@ fun NowPlayingOverlay(
     if (showSleepDialog) {
         Dialog(onDismissRequest = { showSleepDialog = false }) {
             LivelyGlassBox(
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(28.dp),
                 accentTint = LivelyPalette.CyanPrism,
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -506,7 +600,7 @@ private fun SyncedLyricsPanel(
 
     LivelyGlassBox(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         accentTint = LivelyPalette.VioletAura,
     ) {
         when {
@@ -538,23 +632,21 @@ private fun SyncedLyricsPanel(
                         val active = idx == activeLineIndex
                         Text(
                             text = line.text,
-                            color = if (active) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary.copy(alpha = 0.72f),
-                            fontSize = if (active) 19.sp else 15.sp,
+                            color = if (active) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary.copy(alpha = 0.65f),
+                            fontSize = if (active) 20.sp else 15.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { onSeekTo(line.timeMs) }
-                                .padding(vertical = 4.dp, horizontal = 6.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .appleBounceClick { onSeekTo(line.timeMs) }
+                                .padding(vertical = 4.dp, horizontal = 8.dp),
                         )
                     }
                 }
             }
 
             else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(18.dp),
-                ) {
+                LazyColumn(contentPadding = PaddingValues(18.dp)) {
                     item {
                         Text(
                             text = lyrics.plainLyrics.orEmpty(),
@@ -577,7 +669,7 @@ private fun QueueListPanel(
 ) {
     LivelyGlassBox(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(28.dp),
         accentTint = LivelyPalette.CyanPrism,
     ) {
         if (queue.isEmpty()) {
@@ -594,11 +686,11 @@ private fun QueueListPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (current) LivelyPalette.EmeraldGlow.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
                             )
-                            .clickable { onPlayTrack(item) }
+                            .appleBounceClick { onPlayTrack(item) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

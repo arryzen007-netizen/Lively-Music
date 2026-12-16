@@ -5,7 +5,6 @@
 package com.ryzen.livelymusic.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +53,7 @@ import com.ryzen.livelymusic.ui.components.GlassTrackRow
 import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
+import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -61,7 +61,10 @@ fun SearchScreen(
     searchState: SearchUiState,
     searchHistory: List<String>,
     currentTrackId: String?,
+    isPlaying: Boolean,
     likedIdSet: Set<String>,
+    downloadedIdSet: Set<String>,
+    downloadProgress: Map<String, Float>,
     bottomOverlayPadding: Dp,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: (String) -> Unit,
@@ -69,6 +72,7 @@ fun SearchScreen(
     onClearHistory: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
 ) {
@@ -84,7 +88,7 @@ fun SearchScreen(
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LivelyGlassTopBar(subtitle = "Search online streams & your device")
+        LivelyGlassTopBar(subtitle = "Search online streams & offline library")
 
         Column(
             modifier = Modifier
@@ -93,7 +97,7 @@ fun SearchScreen(
         ) {
             LivelyGlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(24.dp),
                 useContentLayerBlur = true,
                 accentTint = LivelyPalette.CyanPrism,
             ) {
@@ -149,7 +153,7 @@ fun SearchScreen(
                             .background(
                                 if (selected) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.08f),
                             )
-                            .clickable { onSelectFilter(filter) }
+                            .appleBounceClick { onSelectFilter(filter) }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
                         Text(
@@ -194,9 +198,13 @@ fun SearchScreen(
                             GlassTrackRow(
                                 track = track,
                                 isCurrent = track.id == currentTrackId,
+                                isPlaying = isPlaying && track.id == currentTrackId,
                                 isLiked = track.id in likedIdSet,
+                                isDownloaded = track.id in downloadedIdSet,
+                                downloadProgress = downloadProgress[track.id],
                                 onPlay = { onPlayTrack(track, searchState.results) },
                                 onToggleLike = { onToggleLike(track) },
+                                onDownload = { onDownloadTrack(track) },
                                 onEnqueueNext = { onEnqueueNext(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
                             )
@@ -211,7 +219,7 @@ fun SearchScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        LivelyGlassBox(shape = RoundedCornerShape(22.dp)) {
+                        LivelyGlassBox(shape = RoundedCornerShape(24.dp)) {
                             Text(
                                 text = searchState.error ?: "No songs matched \"${searchState.query}\". Try another keyword.",
                                 color = LivelyPalette.TextSecondary,
@@ -252,7 +260,7 @@ fun SearchScreen(
                                     searchHistory.forEach { term ->
                                         LivelyGlassBox(
                                             shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier.clickable { onSubmitSearch(term) },
+                                            modifier = Modifier.appleBounceClick { onSubmitSearch(term) },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -291,9 +299,9 @@ fun SearchScreen(
                             ) {
                                 moodTags.forEach { tag ->
                                     LivelyGlassBox(
-                                        shape = RoundedCornerShape(16.dp),
+                                        shape = RoundedCornerShape(18.dp),
                                         accentTint = LivelyPalette.VioletAura,
-                                        modifier = Modifier.clickable { onSubmitSearch(tag) },
+                                        modifier = Modifier.appleBounceClick { onSubmitSearch(tag) },
                                     ) {
                                         Text(
                                             text = tag,

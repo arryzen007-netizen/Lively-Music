@@ -6,7 +6,10 @@ package com.ryzen.livelymusic.data.store
 
 import android.content.Context
 import androidx.core.content.edit
+import com.ryzen.livelymusic.data.model.AppThemePreset
 import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.DownloadedTrack
+import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
@@ -15,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.util.UUID
 
 @Serializable
@@ -23,10 +27,15 @@ private data class PersistedLibraryState(
     val likedIds: List<String> = emptyList(),
     val recentIds: List<String> = emptyList(),
     val playlists: List<UserPlaylist> = emptyList(),
+    val downloadedTracks: List<DownloadedTrack> = emptyList(),
     val searchHistory: List<String> = emptyList(),
     val audioQuality: AudioQualityPref = AudioQualityPref.HIGH,
     val glassIntensity: GlassIntensity = GlassIntensity.BALANCED,
+    val themePreset: AppThemePreset = AppThemePreset.LIQUID_EMERALD,
     val dynamicArtworkGlow: Boolean = true,
+    val crossfadeSeconds: Int = 4,
+    val cacheSizeMb: Int = 512,
+    val equalizerConfig: EqualizerConfig = EqualizerConfig(),
 )
 
 class LibraryStore(context: Context) {
@@ -38,14 +47,20 @@ class LibraryStore(context: Context) {
 
     private var state: PersistedLibraryState = loadState()
 
-    private val _likedTracks = MutableStateFlow<List<Track>>(resolveTracks(state.likedIds))
+    private val _likedTracks = MutableStateFlow(resolveTracks(state.likedIds))
     val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
 
-    private val _recentTracks = MutableStateFlow<List<Track>>(resolveTracks(state.recentIds))
+    private val _recentTracks = MutableStateFlow(resolveTracks(state.recentIds))
     val recentTracks: StateFlow<List<Track>> = _recentTracks.asStateFlow()
 
     private val _playlists = MutableStateFlow(state.playlists)
     val playlists: StateFlow<List<UserPlaylist>> = _playlists.asStateFlow()
+
+    private val _downloadedTracks = MutableStateFlow(pruneMissingFiles(state.downloadedTracks))
+    val downloadedTracks: StateFlow<List<DownloadedTrack>> = _downloadedTracks.asStateFlow()
+
+    private val _downloadedIdSet = MutableStateFlow(_downloadedTracks.value.map { it.track.id }.toSet())
+    val downloadedIdSet: StateFlow<Set<String>> = _downloadedIdSet.asStateFlow()
 
     private val _searchHistory = MutableStateFlow(state.searchHistory)
     val searchHistory: StateFlow<List<String>> = _searchHistory.asStateFlow()
@@ -56,8 +71,20 @@ class LibraryStore(context: Context) {
     private val _glassIntensity = MutableStateFlow(state.glassIntensity)
     val glassIntensity: StateFlow<GlassIntensity> = _glassIntensity.asStateFlow()
 
+    private val _themePreset = MutableStateFlow(state.themePreset)
+    val themePreset: StateFlow<AppThemePreset> = _themePreset.asStateFlow()
+
     private val _dynamicArtworkGlow = MutableStateFlow(state.dynamicArtworkGlow)
     val dynamicArtworkGlow: StateFlow<Boolean> = _dynamicArtworkGlow.asStateFlow()
+
+    private val _crossfadeSeconds = MutableStateFlow(state.crossfadeSeconds)
+    val crossfadeSeconds: StateFlow<Int> = _crossfadeSeconds.asStateFlow()
+
+    private val _cacheSizeMb = MutableStateFlow(state.cacheSizeMb)
+    val cacheSizeMb: StateFlow<Int> = _cacheSizeMb.asStateFlow()
+
+    private val _equalizerConfig = MutableStateFlow(state.equalizerConfig)
+    val equalizerConfig: StateFlow<EqualizerConfig> = _equalizerConfig.asStateFlow()
 
     private val _likedIdSet = MutableStateFlow(state.likedIds.toSet())
     val likedIdSet: StateFlow<Set<String>> = _likedIdSet.asStateFlow()
@@ -65,6 +92,9 @@ class LibraryStore(context: Context) {
     fun resolveTrack(id: String): Track? = state.knownTracks[id]
 
     fun resolveTracks(ids: List<String>): List<Track> = ids.mapNotNull { state.knownTracks[it] }
+
+    fun getDownloadedTrack(trackId: String): DownloadedTrack? =
+        _downloadedTracks.value.firstOrNull { it.track.id == trackId && File(it.filePath).exists() }
 
     @Synchronized
     fun recordPlayed(track: Track) {
@@ -139,6 +169,22 @@ class LibraryStore(context: Context) {
     }
 
     @Synchronized
+    fun recordDownloaded(item: DownloadedTrack) {
+        val updatedKnown = state.knownTracks.toMutableMap().apply { put(item.track.id, item.track) }
+        val updatedDownloads = listOf(item) + state.downloadedTracks.filterNot { it.track.id == item.track.id }
+        commit(state.copy(knownTracks = updatedKnown, downloadedTracks = updatedDownloads))
+    }
+
+    @Synchronized
+    fun removeDownloaded(trackId: String) {
+        val target = state.downloadedTracks.firstOrNull { it.track.id == trackId }
+        if (target != null) {
+            runCatching { File(target.filePath).delete() }
+        }
+        commit(state.copy(downloadedTracks = state.downloadedTracks.filterNot { it.track.id == trackId }))
+    }
+
+    @Synchronized
     fun recordSearch(query: String) {
         val clean = query.trim()
         if (clean.isEmpty()) return
@@ -162,19 +208,42 @@ class LibraryStore(context: Context) {
     }
 
     @Synchronized
+    fun setThemePreset(preset: AppThemePreset) {
+        commit(state.copy(themePreset = preset))
+    }
+
+    @Synchronized
     fun setDynamicArtworkGlow(enabled: Boolean) {
         commit(state.copy(dynamicArtworkGlow = enabled))
     }
 
+    @Synchronized
+    fun setCrossfadeSeconds(seconds: Int) {
+        commit(state.copy(crossfadeSeconds = seconds.coerceIn(0, 12)))
+    }
+
+    @Synchronized
+    fun setCacheSizeMb(sizeMb: Int) {
+        commit(state.copy(cacheSizeMb = sizeMb.coerceAtLeast(128)))
+    }
+
+    @Synchronized
+    fun setEqualizerConfig(config: EqualizerConfig) {
+        commit(state.copy(equalizerConfig = config))
+    }
+
     private fun commit(next: PersistedLibraryState) {
-        // Trim unreferenced cached track metadata to keep prefs lightweight
         val pinnedIds = buildSet {
             addAll(next.likedIds)
             addAll(next.recentIds)
             next.playlists.forEach { addAll(it.trackIds) }
+            next.downloadedTracks.forEach { add(it.track.id) }
         }
         val compactedKnown = next.knownTracks.filterKeys { it in pinnedIds }
-        val normalized = next.copy(knownTracks = compactedKnown)
+        val normalized = next.copy(
+            knownTracks = compactedKnown,
+            downloadedTracks = pruneMissingFiles(next.downloadedTracks),
+        )
         state = normalized
         prefs.edit {
             putString("state_json", json.encodeToString(normalized))
@@ -182,12 +251,21 @@ class LibraryStore(context: Context) {
         _likedTracks.value = normalized.likedIds.mapNotNull { normalized.knownTracks[it] }
         _recentTracks.value = normalized.recentIds.mapNotNull { normalized.knownTracks[it] }
         _playlists.value = normalized.playlists
+        _downloadedTracks.value = normalized.downloadedTracks
+        _downloadedIdSet.value = normalized.downloadedTracks.map { it.track.id }.toSet()
         _searchHistory.value = normalized.searchHistory
         _audioQuality.value = normalized.audioQuality
         _glassIntensity.value = normalized.glassIntensity
+        _themePreset.value = normalized.themePreset
         _dynamicArtworkGlow.value = normalized.dynamicArtworkGlow
+        _crossfadeSeconds.value = normalized.crossfadeSeconds
+        _cacheSizeMb.value = normalized.cacheSizeMb
+        _equalizerConfig.value = normalized.equalizerConfig
         _likedIdSet.value = normalized.likedIds.toSet()
     }
+
+    private fun pruneMissingFiles(items: List<DownloadedTrack>): List<DownloadedTrack> =
+        items.filter { File(it.filePath).exists() && File(it.filePath).length() > 0L }
 
     private fun loadState(): PersistedLibraryState {
         val raw = prefs.getString("state_json", null) ?: return PersistedLibraryState()

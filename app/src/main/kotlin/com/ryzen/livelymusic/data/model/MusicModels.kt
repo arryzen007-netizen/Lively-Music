@@ -20,11 +20,32 @@ enum class RepeatMode {
 }
 
 @Serializable
-enum class AudioQualityPref(val label: String, val targetBitrateKbps: Int) {
-    HIGH("Studio Ultra (Up to 320 kbps)", 320),
-    HIGH_256("High Fidelity (Up to 256 kbps)", 256),
-    BALANCED("Balanced (128 kbps)", 128),
-    DATA_SAVER("Data Saver (64 kbps)", 64),
+enum class AudioQualityPref(
+    val label: String,
+    val shortBadge: String,
+    val targetBitrateKbps: Int,
+) {
+    HIGH("320 kbps Ultra (Consistent)", "320k", 320),
+    HIGH_256("256 kbps High (Consistent)", "256k", 256),
+    BALANCED("128 kbps Standard (Consistent)", "128k", 128),
+    DATA_SAVER("64 kbps Saver (Consistent)", "64k", 64),
+}
+
+@Serializable
+enum class AppThemePreset(
+    val label: String,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+    val tertiaryHex: Long,
+    val backgroundHex: Long,
+    val cardHex: Long,
+) {
+    LIQUID_EMERALD("Liquid Emerald", 0xFF10F5A8, 0xFF38BDF8, 0xFF8B5CF6, 0xFF060913, 0xFF0E1526),
+    APPLE_FROST("iOS Frost Blue", 0xFF5AC8FA, 0xFF0A84FF, 0xFF64D2FF, 0xFF050A14, 0xFF0F192B),
+    RUBY_VELVET("Apple Crimson", 0xFFFF375F, 0xFFFF6482, 0xFFBF5AF2, 0xFF11060C, 0xFF210E19),
+    SOLAR_GOLD("Liquid Sunset", 0xFFFFD60A, 0xFFFF9F0A, 0xFFFF453A, 0xFF100B05, 0xFF20170C),
+    CYBER_PRISM("Electric Violet", 0xFFBF5AF2, 0xFF5E5CE6, 0xFF32ADE6, 0xFF090614, 0xFF151029),
+    MONOCHROME_GLASS("Obsidian Silver", 0xFFF2F2F7, 0xFFA1A1AA, 0xFF636366, 0xFF08090B, 0xFF16181D),
 }
 
 enum class SleepTimerOption(val label: String, val minutes: Int) {
@@ -35,10 +56,26 @@ enum class SleepTimerOption(val label: String, val minutes: Int) {
     MIN_60("60 min", 60),
 }
 
+enum class CrossfadeOption(val label: String, val seconds: Int) {
+    OFF("Off", 0),
+    SEC_2("2s", 2),
+    SEC_4("4s", 4),
+    SEC_6("6s", 6),
+    SEC_8("8s", 8),
+    SEC_10("10s", 10),
+}
+
+enum class CacheSizeOption(val label: String, val sizeMb: Int) {
+    MB_256("256 MB", 256),
+    MB_512("512 MB", 512),
+    GB_1("1 GB", 1024),
+    GB_2("2 GB", 2048),
+}
+
 enum class GlassIntensity(val label: String, val blurRadiusDp: Float, val tintAlpha: Float) {
-    SUBTLE("Crystal Light", 16f, 0.36f),
-    BALANCED("Frosted Glass", 24f, 0.48f),
-    DEEP("Deep Velvet", 32f, 0.62f),
+    SUBTLE("Crystal Light", 20f, 0.28f),
+    BALANCED("iOS Liquid", 28f, 0.38f),
+    DEEP("Deep Velvet", 36f, 0.52f),
 }
 
 enum class SearchFilter(val label: String) {
@@ -46,6 +83,25 @@ enum class SearchFilter(val label: String) {
     ALL_VIDEOS("Videos & Mixes"),
     LOCAL("On Device"),
 }
+
+@Serializable
+data class EqualizerConfig(
+    val enabled: Boolean = false,
+    val presetName: String = "Flat",
+    val bandLevelsDb: List<Float> = emptyList(),
+    val bassBoostStrength: Int = 0,
+    val virtualizerStrength: Int = 0,
+)
+
+@Serializable
+data class DownloadedTrack(
+    val track: Track,
+    val filePath: String,
+    val fileSizeBytes: Long,
+    val bitrateKbps: Int,
+    val mimeType: String = "audio/mp4",
+    val downloadedAtMs: Long = System.currentTimeMillis(),
+)
 
 @Serializable
 data class Track(
@@ -93,6 +149,7 @@ data class ResolvedAudio(
     val mimeType: String,
     val bitrateKbps: Int,
     val relatedTracks: List<Track> = emptyList(),
+    val isFromCacheOrOffline: Boolean = false,
 )
 
 fun formatDurationMs(ms: Long): String {
@@ -105,5 +162,15 @@ fun formatDurationMs(ms: Long): String {
         "%d:%02d:%02d".format(hours, minutes, seconds)
     } else {
         "%d:%02d".format(minutes, seconds)
+    }
+}
+
+fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 MB"
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) {
+        "%.2f GB".format(mb / 1024.0)
+    } else {
+        "%.1f MB".format(mb)
     }
 }

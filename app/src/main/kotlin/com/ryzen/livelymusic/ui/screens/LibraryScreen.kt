@@ -31,6 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -54,31 +56,43 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.ryzen.livelymusic.data.model.DownloadedTrack
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
+import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.ui.components.GlassTrackRow
 import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
+import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
+import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @Composable
 fun LibraryScreen(
     likedTracks: List<Track>,
     playlists: List<UserPlaylist>,
+    downloadedTracks: List<DownloadedTrack>,
     localTracks: List<Track>,
     isScanningLocal: Boolean,
     likedIdSet: Set<String>,
+    downloadedIdSet: Set<String>,
+    downloadProgress: Map<String, Float>,
     currentTrackId: String?,
+    isPlaying: Boolean,
     bottomOverlayPadding: Dp,
     resolvePlaylistTracks: (UserPlaylist) -> List<Track>,
     onRefreshLocal: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
+    onDownloadPlaylist: (List<Track>) -> Unit,
+    onDeleteDownload: (String) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenCreatePlaylist: () -> Unit,
@@ -110,7 +124,7 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(selectedTab, hasAudioPermission) {
-        if (selectedTab == 2 && hasAudioPermission && localTracks.isEmpty()) {
+        if (selectedTab == 3 && hasAudioPermission && localTracks.isEmpty()) {
             onRefreshLocal()
         }
     }
@@ -119,7 +133,7 @@ fun LibraryScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LivelyGlassTopBar(
-            subtitle = "Favorites, playlists & offline songs",
+            subtitle = "Favorites, Spotify playlists, offline downloads & device",
             trailingContent = {
                 IconButton(onClick = onOpenCreatePlaylist) {
                     Icon(
@@ -137,11 +151,16 @@ fun LibraryScreen(
                 playlist = activePlaylist,
                 tracks = playlistTracks,
                 likedIdSet = likedIdSet,
+                downloadedIdSet = downloadedIdSet,
+                downloadProgress = downloadProgress,
                 currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
                 bottomOverlayPadding = bottomOverlayPadding,
                 onBack = { activePlaylistId = null },
                 onPlayTrack = onPlayTrack,
                 onToggleLike = onToggleLike,
+                onDownloadTrack = onDownloadTrack,
+                onDownloadAll = { onDownloadPlaylist(playlistTracks) },
                 onEnqueueNext = onEnqueueNext,
                 onAddToPlaylist = onAddToPlaylist,
                 onRemoveTrack = { trackId -> onRemoveFromPlaylist(activePlaylist.id, trackId) },
@@ -156,28 +175,29 @@ fun LibraryScreen(
         ) {
             LivelyGlassBox(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 useContentLayerBlur = true,
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val tabs = listOf(
-                        "Liked (${likedTracks.size})",
-                        "Playlists (${playlists.size})",
-                        "Device (${localTracks.size})",
+                        "Liked",
+                        "Playlists",
+                        "Offline (${downloadedTracks.size})",
+                        "Device",
                     )
                     tabs.forEachIndexed { index, title ->
                         val selected = selectedTab == index
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(15.dp))
                                 .background(
-                                    if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.22f) else Color.Transparent,
+                                    if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.Transparent,
                                 )
                                 .clickable { selectedTab = index }
                                 .padding(vertical = 9.dp),
@@ -186,8 +206,10 @@ fun LibraryScreen(
                             Text(
                                 text = title,
                                 color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -208,6 +230,7 @@ fun LibraryScreen(
                         PlayAllActionRow(
                             tracks = likedTracks,
                             onPlayTrack = onPlayTrack,
+                            onDownloadAll = { onDownloadPlaylist(likedTracks) },
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         LazyColumn(
@@ -218,9 +241,13 @@ fun LibraryScreen(
                                 GlassTrackRow(
                                     track = track,
                                     isCurrent = track.id == currentTrackId,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = true,
+                                    isDownloaded = track.id in downloadedIdSet,
+                                    downloadProgress = downloadProgress[track.id],
                                     onPlay = { onPlayTrack(track, likedTracks) },
                                     onToggleLike = { onToggleLike(track) },
+                                    onDownload = { onDownloadTrack(track) },
                                     onEnqueueNext = { onEnqueueNext(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
                                 )
@@ -294,7 +321,7 @@ fun LibraryScreen(
                         EmptyGlassMessage(
                             icon = Icons.Rounded.LibraryMusic,
                             title = "No Playlists Yet",
-                            subtitle = "Import any public Spotify playlist or create your own glass mix above.",
+                            subtitle = "Import any public Spotify playlist or create your own Liquid Glass mix above.",
                             actionLabel = "Import from Spotify",
                             onAction = onOpenImportSpotify,
                         )
@@ -307,8 +334,8 @@ fun LibraryScreen(
                                 LivelyGlassBox(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { activePlaylistId = pl.id },
-                                    shape = RoundedCornerShape(18.dp),
+                                        .appleBounceClick { activePlaylistId = pl.id },
+                                    shape = RoundedCornerShape(22.dp),
                                     accentTint = LivelyPalette.CyanPrism,
                                 ) {
                                     Row(
@@ -320,7 +347,7 @@ fun LibraryScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .clip(RoundedCornerShape(14.dp))
                                                 .background(LivelyPalette.VioletAura.copy(alpha = 0.24f)),
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -364,6 +391,82 @@ fun LibraryScreen(
                 }
 
                 2 -> {
+                    val dlTrackList = downloadedTracks.map { it.track }
+                    if (downloadedTracks.isEmpty()) {
+                        EmptyGlassMessage(
+                            icon = Icons.Rounded.DownloadDone,
+                            title = "No Offline Downloads Yet",
+                            subtitle = "Tap the download icon on any track, Mini Player, or playlist to save songs for offline playback.",
+                        )
+                    } else {
+                        val totalBytes = downloadedTracks.sumOf { it.fileSizeBytes }
+                        Text(
+                            text = "${downloadedTracks.size} offline track(s) • ${formatBytes(totalBytes)}",
+                            color = LivelyPalette.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        PlayAllActionRow(
+                            tracks = dlTrackList,
+                            onPlayTrack = onPlayTrack,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = bottomOverlayPadding),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(downloadedTracks, key = { "dl_${it.track.id}" }) { dl ->
+                                LivelyGlassBox(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .appleBounceClick { onPlayTrack(dl.track, dlTrackList) },
+                                    shape = RoundedCornerShape(22.dp),
+                                    accentTint = if (dl.track.id == currentTrackId) LivelyPalette.EmeraldGlow else LivelyPalette.CyanPrism,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TrackArtworkThumb(
+                                            artworkUrl = dl.track.artworkUrl,
+                                            modifier = Modifier.size(50.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = dl.track.title,
+                                                color = if (dl.track.id == currentTrackId) LivelyPalette.EmeraldGlow else LivelyPalette.TextPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "${dl.track.artist} • ${dl.bitrateKbps} kbps • ${formatBytes(dl.fileSizeBytes)}",
+                                                color = LivelyPalette.TextSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(onClick = { onDeleteDownload(dl.track.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DeleteOutline,
+                                                contentDescription = "Remove download",
+                                                tint = LivelyPalette.RoseAccent,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
                     if (!hasAudioPermission) {
                         EmptyGlassMessage(
                             icon = Icons.Rounded.FolderOpen,
@@ -415,9 +518,13 @@ fun LibraryScreen(
                                 GlassTrackRow(
                                     track = track,
                                     isCurrent = track.id == currentTrackId,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
                                     isLiked = track.id in likedIdSet,
+                                    isDownloaded = true,
+                                    downloadProgress = null,
                                     onPlay = { onPlayTrack(track, localTracks) },
                                     onToggleLike = { onToggleLike(track) },
+                                    onDownload = {},
                                     onEnqueueNext = { onEnqueueNext(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
                                 )
@@ -435,11 +542,16 @@ private fun PlaylistDetailView(
     playlist: UserPlaylist,
     tracks: List<Track>,
     likedIdSet: Set<String>,
+    downloadedIdSet: Set<String>,
+    downloadProgress: Map<String, Float>,
     currentTrackId: String?,
+    isPlaying: Boolean,
     bottomOverlayPadding: Dp,
     onBack: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
+    onDownloadAll: () -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onRemoveTrack: (String) -> Unit,
@@ -451,7 +563,7 @@ private fun PlaylistDetailView(
     ) {
         LivelyGlassBox(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             accentTint = LivelyPalette.VioletAura,
         ) {
             Row(
@@ -491,7 +603,11 @@ private fun PlaylistDetailView(
                 subtitle = "Use the ⋮ menu on any song to add it here.",
             )
         } else {
-            PlayAllActionRow(tracks = tracks, onPlayTrack = onPlayTrack)
+            PlayAllActionRow(
+                tracks = tracks,
+                onPlayTrack = onPlayTrack,
+                onDownloadAll = onDownloadAll,
+            )
             Spacer(modifier = Modifier.height(10.dp))
             LazyColumn(
                 contentPadding = PaddingValues(bottom = bottomOverlayPadding),
@@ -501,9 +617,13 @@ private fun PlaylistDetailView(
                     GlassTrackRow(
                         track = track,
                         isCurrent = track.id == currentTrackId,
+                        isPlaying = isPlaying && track.id == currentTrackId,
                         isLiked = track.id in likedIdSet,
+                        isDownloaded = track.id in downloadedIdSet,
+                        downloadProgress = downloadProgress[track.id],
                         onPlay = { onPlayTrack(track, tracks) },
                         onToggleLike = { onToggleLike(track) },
+                        onDownload = { onDownloadTrack(track) },
                         onEnqueueNext = { onEnqueueNext(track) },
                         onAddToPlaylist = { onAddToPlaylist(track) },
                         extraActionLabel = "Remove from Playlist",
@@ -520,23 +640,24 @@ private fun PlayAllActionRow(
     tracks: List<Track>,
     onPlayTrack: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
+    onDownloadAll: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         LivelyGlassSurfaceButton(
             onClick = { tracks.firstOrNull()?.let { onPlayTrack(it, tracks) } },
             containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.22f),
-            borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.5f),
+            borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = LivelyPalette.EmeraldGlow, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Play All", color = LivelyPalette.EmeraldGlow, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Play All", color = LivelyPalette.EmeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
         LivelyGlassSurfaceButton(
@@ -546,12 +667,28 @@ private fun PlayAllActionRow(
             },
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = LivelyPalette.CyanPrism, modifier = Modifier.size(17.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Shuffle", color = LivelyPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = LivelyPalette.CyanPrism, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Shuffle", color = LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (onDownloadAll != null) {
+            LivelyGlassSurfaceButton(
+                onClick = onDownloadAll,
+                containerColor = LivelyPalette.CyanPrism.copy(alpha = 0.16f),
+                borderColor = LivelyPalette.CyanPrism.copy(alpha = 0.48f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = LivelyPalette.CyanPrism, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Download", color = LivelyPalette.CyanPrism, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -571,7 +708,7 @@ private fun EmptyGlassMessage(
     ) {
         LivelyGlassBox(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(26.dp),
         ) {
             Column(
                 modifier = Modifier

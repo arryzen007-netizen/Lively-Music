@@ -47,6 +47,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val spotifyImportRepo = app.spotifyImportRepository
     val localAudioRepo = app.localAudioRepository
     val libraryStore = app.libraryStore
+    val audioCacheManager = app.audioCacheManager
+    val audioEffectsManager = app.audioEffectsManager
+    val downloadManager = app.downloadManager
     val playbackController = app.playbackController
 
     private val _homeState = MutableStateFlow(HomeUiState())
@@ -197,6 +200,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetSpotifyImport() {
         importJob?.cancel()
         _spotifyImportState.value = SpotifyImportProgress()
+    }
+
+    fun setCacheLimitMb(sizeMb: Int) {
+        libraryStore.setCacheSizeMb(sizeMb)
+        audioCacheManager.updateMaxSizeMb(sizeMb)
+    }
+
+    fun clearAudioCache() {
+        audioCacheManager.clearCache()
     }
 
     fun refreshLocalAudio() {

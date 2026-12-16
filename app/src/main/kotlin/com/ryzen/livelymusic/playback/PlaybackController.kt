@@ -17,6 +17,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.ryzen.livelymusic.data.model.LyricsResult
 import com.ryzen.livelymusic.data.model.RepeatMode
+import com.ryzen.livelymusic.data.model.ResolvedAudio
 import com.ryzen.livelymusic.data.model.SleepTimerOption
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
@@ -35,6 +36,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -49,6 +51,8 @@ data class PlayerUiState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val streamBitrateKbps: Int = 0,
+    val streamMimeType: String = "",
+    val isCachedOrOffline: Boolean = false,
     val errorMessage: String? = null,
     val lyrics: LyricsResult? = null,
     val isLoadingLyrics: Boolean = false,
@@ -61,6 +65,7 @@ class PlaybackController(
     private val onlineSource: OnlineMusicSource,
     private val lyricsRepo: LyricsRepository,
     private val libraryStore: LibraryStore,
+    private val audioCacheManager: AudioCacheManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -73,6 +78,12 @@ class PlaybackController(
     private var lyricsJob: Job? = null
     private var progressJob: Job? = null
     private var sleepJob: Job? = null
+    private var fadeInJob: Job? = null
+
+    private var activeMediaItem: MediaItem? = null
+    private var preResolvedNext: Pair<String, ResolvedAudio>? = null
+    private var preResolvingTrackId: String? = null
+    private var crossfadeTriggeredForTrackId: String? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -84,7 +95,9 @@ class PlaybackController(
             val buffering = playbackState == Player.STATE_BUFFERING
             _uiState.value = _uiState.value.copy(isBuffering = buffering)
             updateProgressSnapshot()
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_READY) {
+                audioCacheManager.refreshUsage()
+            } else if (playbackState == Player.STATE_ENDED) {
                 handleTrackEnded()
             }
         }
@@ -131,7 +144,7 @@ class PlaybackController(
             else -> listOf(track)
         }
         val idx = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        startIndexInQueue(idx, queue)
+        startIndexInQueue(idx, queue, useCrossfade = false)
     }
 
     fun enqueueNext(track: Track) {
@@ -148,10 +161,22 @@ class PlaybackController(
         _uiState.value = current.copy(queue = mutable, currentIndex = newIdx)
     }
 
-    private fun startIndexInQueue(index: Int, queue: List<Track>) {
+    private fun startIndexInQueue(index: Int, queue: List<Track>, useCrossfade: Boolean) {
         if (index !in queue.indices) return
         val track = queue[index]
+        val crossfadeMs = if (useCrossfade) libraryStore.crossfadeSeconds.value * 1000L else 0L
+
+        if (crossfadeMs > 0L) {
+            val outgoingItem = activeMediaItem
+            val outgoingPos = controller?.currentPosition ?: 0L
+            if (outgoingItem != null && controller?.isPlaying == true) {
+                LivelyPlaybackService.startOverlapFadeOut(outgoingItem, outgoingPos, crossfadeMs)
+            }
+        }
+
         playJob?.cancel()
+        fadeInJob?.cancel()
+        crossfadeTriggeredForTrackId = null
         _uiState.value = _uiState.value.copy(
             currentTrack = track,
             queue = queue,
@@ -161,6 +186,8 @@ class PlaybackController(
             durationMs = track.durationMs,
             errorMessage = null,
             streamBitrateKbps = 0,
+            streamMimeType = "",
+            isCachedOrOffline = false,
         )
         libraryStore.recordPlayed(track)
         loadLyricsForTrack(track)
@@ -168,19 +195,7 @@ class PlaybackController(
         playJob = scope.launch {
             runCatching {
                 val mc = ensureController()
-                val playableUri: Uri
-                var bitrate = 0
-                if (track.source == TrackSource.LOCAL && track.localUri.isNotBlank()) {
-                    playableUri = Uri.parse(track.localUri)
-                } else {
-                    val resolved = onlineSource.resolveAudioStream(track, libraryStore.audioQuality.value)
-                    bitrate = resolved.bitrateKbps
-                    playableUri = Uri.parse(resolved.streamUrl)
-                    if (_uiState.value.queue.size == 1 && resolved.relatedTracks.isNotEmpty()) {
-                        val merged = listOf(track) + resolved.relatedTracks.filterNot { it.id == track.id }
-                        _uiState.value = _uiState.value.copy(queue = merged, currentIndex = 0)
-                    }
-                }
+                val resolved = resolvePlayable(track)
 
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)
@@ -195,14 +210,34 @@ class PlaybackController(
 
                 val item = MediaItem.Builder()
                     .setMediaId(track.id)
-                    .setUri(playableUri)
+                    .setUri(Uri.parse(resolved.streamUrl))
                     .setMediaMetadata(metadata)
                     .build()
 
-                _uiState.value = _uiState.value.copy(streamBitrateKbps = bitrate)
-                mc.setMediaItem(item)
-                mc.prepare()
-                mc.play()
+                activeMediaItem = item
+                if (_uiState.value.queue.size == 1 && resolved.relatedTracks.isNotEmpty()) {
+                    val merged = listOf(track) + resolved.relatedTracks.filterNot { it.id == track.id }
+                    _uiState.value = _uiState.value.copy(queue = merged, currentIndex = 0)
+                }
+
+                _uiState.value = _uiState.value.copy(
+                    streamBitrateKbps = resolved.bitrateKbps,
+                    streamMimeType = resolved.mimeType,
+                    isCachedOrOffline = resolved.isFromCacheOrOffline,
+                )
+
+                if (crossfadeMs > 0L) {
+                    mc.volume = 0.05f
+                    mc.setMediaItem(item)
+                    mc.prepare()
+                    mc.play()
+                    startFadeIn(mc, crossfadeMs)
+                } else {
+                    mc.volume = 1f
+                    mc.setMediaItem(item)
+                    mc.prepare()
+                    mc.play()
+                }
                 startProgressPolling()
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -214,8 +249,53 @@ class PlaybackController(
         }
     }
 
+    private suspend fun resolvePlayable(track: Track): ResolvedAudio {
+        // 1. Offline downloaded file
+        libraryStore.getDownloadedTrack(track.id)?.let { dl ->
+            return ResolvedAudio(
+                streamUrl = Uri.fromFile(File(dl.filePath)).toString(),
+                mimeType = dl.mimeType,
+                bitrateKbps = dl.bitrateKbps,
+                isFromCacheOrOffline = true,
+            )
+        }
+        // 2. Local MediaStore file
+        if (track.source == TrackSource.LOCAL && track.localUri.isNotBlank()) {
+            return ResolvedAudio(
+                streamUrl = track.localUri,
+                mimeType = "audio/local",
+                bitrateKbps = 320,
+                isFromCacheOrOffline = true,
+            )
+        }
+        // 3. Pre-resolved crossfade cache
+        preResolvedNext?.let { (cachedId, cachedAudio) ->
+            if (cachedId == track.id) {
+                preResolvedNext = null
+                return cachedAudio
+            }
+        }
+        // 4. Live extraction locked to configured quality tier
+        return onlineSource.resolveAudioStream(track, libraryStore.audioQuality.value)
+    }
+
+    private fun startFadeIn(mc: MediaController, durationMs: Long) {
+        fadeInJob?.cancel()
+        fadeInJob = scope.launch {
+            val steps = 16
+            val stepDelay = (durationMs / steps).coerceAtLeast(35L)
+            for (i in 1..steps) {
+                if (!isActive) break
+                mc.volume = (i.toFloat() / steps.toFloat()).coerceIn(0.05f, 1f)
+                delay(stepDelay)
+            }
+            mc.volume = 1f
+        }
+    }
+
     fun togglePlayPause() {
         val mc = controller ?: return
+        mc.volume = 1f
         if (mc.isPlaying) {
             mc.pause()
         } else {
@@ -234,24 +314,9 @@ class PlaybackController(
     }
 
     fun skipNext() {
-        val state = _uiState.value
-        val queue = state.queue
-        if (queue.isEmpty()) return
-        if (state.repeatMode == RepeatMode.ONE) {
-            seekTo(0L)
-            controller?.play()
-            return
-        }
-        val nextIndex = when {
-            state.shuffleEnabled && queue.size > 1 -> {
-                val candidates = queue.indices.filterNot { it == state.currentIndex }
-                candidates.random()
-            }
-            state.currentIndex + 1 < queue.size -> state.currentIndex + 1
-            state.repeatMode == RepeatMode.ALL -> 0
-            else -> return
-        }
-        startIndexInQueue(nextIndex, queue)
+        val nextIdx = resolveNextIndex() ?: return
+        val crossfade = libraryStore.crossfadeSeconds.value > 0
+        startIndexInQueue(nextIdx, _uiState.value.queue, useCrossfade = crossfade)
     }
 
     fun skipPrevious() {
@@ -268,12 +333,11 @@ class PlaybackController(
         } else {
             queue.lastIndex
         }
-        startIndexInQueue(prevIndex, queue)
+        startIndexInQueue(prevIndex, queue, useCrossfade = libraryStore.crossfadeSeconds.value > 0)
     }
 
     fun toggleShuffle() {
-        val next = !_uiState.value.shuffleEnabled
-        _uiState.value = _uiState.value.copy(shuffleEnabled = next)
+        _uiState.value = _uiState.value.copy(shuffleEnabled = !_uiState.value.shuffleEnabled)
     }
 
     fun cycleRepeatMode() {
@@ -313,6 +377,21 @@ class PlaybackController(
         }
     }
 
+    private fun resolveNextIndex(): Int? {
+        val state = _uiState.value
+        val queue = state.queue
+        if (queue.isEmpty()) return null
+        if (state.repeatMode == RepeatMode.ONE) return state.currentIndex
+        return when {
+            state.shuffleEnabled && queue.size > 1 -> {
+                queue.indices.filterNot { it == state.currentIndex }.random()
+            }
+            state.currentIndex + 1 < queue.size -> state.currentIndex + 1
+            state.repeatMode == RepeatMode.ALL -> 0
+            else -> null
+        }
+    }
+
     private fun handleTrackEnded() {
         val state = _uiState.value
         when (state.repeatMode) {
@@ -321,8 +400,9 @@ class PlaybackController(
                 controller?.play()
             }
             RepeatMode.ALL, RepeatMode.OFF -> {
-                if (state.currentIndex + 1 < state.queue.size || state.repeatMode == RepeatMode.ALL || state.shuffleEnabled) {
-                    skipNext()
+                val next = resolveNextIndex()
+                if (next != null) {
+                    startIndexInQueue(next, state.queue, useCrossfade = false)
                 } else {
                     _uiState.value = state.copy(isPlaying = false, positionMs = state.durationMs)
                 }
@@ -346,8 +426,44 @@ class PlaybackController(
         progressJob = scope.launch {
             while (isActive) {
                 updateProgressSnapshot()
-                delay(350L)
+                checkCrossfadeTrigger()
+                delay(300L)
             }
+        }
+    }
+
+    private fun checkCrossfadeTrigger() {
+        val crossfadeMs = libraryStore.crossfadeSeconds.value * 1000L
+        if (crossfadeMs <= 0L) return
+        val state = _uiState.value
+        val current = state.currentTrack ?: return
+        if (!state.isPlaying || state.durationMs <= crossfadeMs + 4_000L) return
+        val remaining = state.durationMs - state.positionMs
+        if (remaining <= 0L) return
+
+        // Pre-resolve next online stream 8s before crossfade starts
+        val nextIdx = resolveNextIndex() ?: return
+        val nextTrack = state.queue.getOrNull(nextIdx) ?: return
+        if (remaining <= crossfadeMs + 8_000L &&
+            nextTrack.source == TrackSource.ONLINE &&
+            libraryStore.getDownloadedTrack(nextTrack.id) == null &&
+            preResolvedNext?.first != nextTrack.id &&
+            preResolvingTrackId != nextTrack.id
+        ) {
+            preResolvingTrackId = nextTrack.id
+            scope.launch {
+                runCatching {
+                    onlineSource.resolveAudioStream(nextTrack, libraryStore.audioQuality.value)
+                }.onSuccess { res ->
+                    preResolvedNext = nextTrack.id to res
+                }
+                preResolvingTrackId = null
+            }
+        }
+
+        if (remaining <= crossfadeMs && crossfadeTriggeredForTrackId != current.id && state.repeatMode != RepeatMode.ONE) {
+            crossfadeTriggeredForTrackId = current.id
+            startIndexInQueue(nextIdx, state.queue, useCrossfade = true)
         }
     }
 

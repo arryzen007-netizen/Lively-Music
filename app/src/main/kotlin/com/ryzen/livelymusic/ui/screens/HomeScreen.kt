@@ -5,7 +5,6 @@
 package com.ryzen.livelymusic.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,43 +41,71 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.ui.HomeUiState
 import com.ryzen.livelymusic.ui.components.GlassTrackRow
 import com.ryzen.livelymusic.ui.components.GlassTrackSquareCard
 import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
 import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
+import com.ryzen.livelymusic.ui.components.TrackDownloadActionButton
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
+import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @Composable
 fun HomeScreen(
     homeState: HomeUiState,
     recentTracks: List<Track>,
     currentTrackId: String?,
+    isPlaying: Boolean,
+    audioQuality: AudioQualityPref,
     likedIdSet: Set<String>,
+    downloadedIdSet: Set<String>,
+    downloadProgress: Map<String, Float>,
     bottomOverlayPadding: Dp,
     onRefresh: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
     onEnqueueNext: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenSearch: () -> Unit,
+    onQuickMoodQuery: (String) -> Unit,
+    onOpenEqualizer: () -> Unit,
 ) {
     val featuredTrack = recentTracks.firstOrNull()
         ?: homeState.sections.firstOrNull()?.tracks?.firstOrNull()
 
+    val quickMoods = listOf(
+        "Top Hits 2026",
+        "Chill Lo-Fi",
+        "Bass Boosted",
+        "Bollywood",
+        "Synthwave",
+        "Acoustic",
+    )
+
     Column(modifier = Modifier.fillMaxSize()) {
         LivelyGlassTopBar(
-            subtitle = "Glassmorphism Audio • Streaming & Local",
+            subtitle = "iOS Liquid Glass • ${audioQuality.shortBadge} Locked",
             trailingContent = {
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        tint = LivelyPalette.TextPrimary,
-                    )
+                Row {
+                    IconButton(onClick = onOpenEqualizer) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = "Equalizer",
+                            tint = LivelyPalette.EmeraldGlow,
+                        )
+                    }
+                    IconButton(onClick = onRefresh) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh",
+                            tint = LivelyPalette.TextPrimary,
+                        )
+                    }
                 }
             },
         )
@@ -87,11 +115,31 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = 14.dp,
                 end = 14.dp,
-                top = 8.dp,
+                top = 6.dp,
                 bottom = bottomOverlayPadding,
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item(key = "quick_moods") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(quickMoods) { mood ->
+                        LivelyGlassBox(
+                            shape = RoundedCornerShape(999.dp),
+                            accentTint = LivelyPalette.CyanPrism,
+                            modifier = Modifier.appleBounceClick { onQuickMoodQuery(mood) },
+                        ) {
+                            Text(
+                                text = mood,
+                                color = LivelyPalette.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (featuredTrack != null) {
                 item(key = "hero") {
                     val heroQueue = recentTracks.ifEmpty {
@@ -100,7 +148,10 @@ fun HomeScreen(
                     HeroGlassCard(
                         track = featuredTrack,
                         isResume = recentTracks.isNotEmpty(),
+                        isDownloaded = featuredTrack.id in downloadedIdSet,
+                        downloadProgress = downloadProgress[featuredTrack.id],
                         onPlay = { onPlayTrack(featuredTrack, heroQueue) },
+                        onDownload = { onDownloadTrack(featuredTrack) },
                         onOpenSearch = onOpenSearch,
                     )
                 }
@@ -110,18 +161,20 @@ fun HomeScreen(
                 item(key = "recent_header") {
                     SectionHeader(
                         title = "Recently Played",
-                        subtitle = "Jump right back into your flow",
+                        subtitle = "Cached for instant replay",
                     )
                 }
                 item(key = "recent_row") {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(recentTracks.take(12), key = { "recent_${it.id}" }) { track ->
                             GlassTrackSquareCard(
                                 track = track,
                                 isCurrent = track.id == currentTrackId,
+                                isPlaying = isPlaying && track.id == currentTrackId,
+                                isDownloaded = track.id in downloadedIdSet,
+                                downloadProgress = downloadProgress[track.id],
                                 onPlay = { onPlayTrack(track, recentTracks) },
+                                onDownload = { onDownloadTrack(track) },
                                 onAddToPlaylist = { onAddToPlaylist(track) },
                                 onEnqueueNext = { onEnqueueNext(track) },
                             )
@@ -134,7 +187,7 @@ fun HomeScreen(
                 item(key = "loading") {
                     LivelyGlassBox(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                     ) {
                         Row(
                             modifier = Modifier
@@ -161,7 +214,7 @@ fun HomeScreen(
                 item(key = "error") {
                     LivelyGlassBox(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                         accentTint = LivelyPalette.RoseAccent,
                     ) {
                         Column(
@@ -200,7 +253,11 @@ fun HomeScreen(
                                 GlassTrackSquareCard(
                                     track = track,
                                     isCurrent = track.id == currentTrackId,
+                                    isPlaying = isPlaying && track.id == currentTrackId,
+                                    isDownloaded = track.id in downloadedIdSet,
+                                    downloadProgress = downloadProgress[track.id],
                                     onPlay = { onPlayTrack(track, section.tracks) },
+                                    onDownload = { onDownloadTrack(track) },
                                     onAddToPlaylist = { onAddToPlaylist(track) },
                                     onEnqueueNext = { onEnqueueNext(track) },
                                 )
@@ -212,9 +269,13 @@ fun HomeScreen(
                         GlassTrackRow(
                             track = track,
                             isCurrent = track.id == currentTrackId,
+                            isPlaying = isPlaying && track.id == currentTrackId,
                             isLiked = track.id in likedIdSet,
+                            isDownloaded = track.id in downloadedIdSet,
+                            downloadProgress = downloadProgress[track.id],
                             onPlay = { onPlayTrack(track, section.tracks) },
                             onToggleLike = { onToggleLike(track) },
+                            onDownload = { onDownloadTrack(track) },
                             onEnqueueNext = { onEnqueueNext(track) },
                             onAddToPlaylist = { onAddToPlaylist(track) },
                         )
@@ -229,14 +290,17 @@ fun HomeScreen(
 private fun HeroGlassCard(
     track: Track,
     isResume: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
     onPlay: () -> Unit,
+    onDownload: () -> Unit,
     onOpenSearch: () -> Unit,
 ) {
     LivelyGlassBox(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onPlay),
-        shape = RoundedCornerShape(26.dp),
+            .appleBounceClick(onClick = onPlay),
+        shape = RoundedCornerShape(28.dp),
         accentTint = LivelyPalette.EmeraldGlow,
     ) {
         Box(
@@ -256,12 +320,15 @@ private fun HeroGlassCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TrackArtworkThumb(
                     artworkUrl = track.artworkUrl,
-                    modifier = Modifier.size(90.dp),
-                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.size(92.dp),
+                    shape = RoundedCornerShape(20.dp),
                 )
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
@@ -275,9 +342,16 @@ private fun HeroGlassCard(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TrackDownloadActionButton(
+                            isOnlineTrack = true,
+                            isDownloaded = isDownloaded,
+                            downloadProgress = downloadProgress,
+                            onDownloadClick = onDownload,
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = track.title,
                         color = LivelyPalette.TextPrimary,
@@ -299,7 +373,7 @@ private fun HeroGlassCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(LivelyPalette.EmeraldGlow)
-                                .clickable(onClick = onPlay)
+                                .appleBounceClick(onClick = onPlay)
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -5,13 +5,18 @@
 package com.ryzen.livelymusic.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,9 +35,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Home
@@ -40,8 +49,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
@@ -66,7 +73,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,8 +93,10 @@ import com.ryzen.livelymusic.data.model.formatDurationMs
 import com.ryzen.livelymusic.data.source.SpotifyImportProgress
 import com.ryzen.livelymusic.playback.PlayerUiState
 import com.ryzen.livelymusic.ui.AppDestination
+import com.ryzen.livelymusic.ui.theme.LiquidEqualizerBars
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
+import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @Composable
 fun LivelyGlassTopBar(
@@ -96,7 +108,7 @@ fun LivelyGlassTopBar(
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         useContentLayerBlur = true,
         accentTint = LivelyPalette.EmeraldGlow,
     ) {
@@ -112,7 +124,7 @@ fun LivelyGlassTopBar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp)),
+                    .clip(RoundedCornerShape(12.dp)),
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -127,7 +139,7 @@ fun LivelyGlassTopBar(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(LivelyPalette.EmeraldGlow.copy(alpha = 0.16f))
+                            .background(LivelyPalette.EmeraldGlow.copy(alpha = 0.18f))
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -190,10 +202,66 @@ fun TrackArtworkThumb(
 }
 
 @Composable
+fun TrackDownloadActionButton(
+    isOnlineTrack: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
+    onDownloadClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!isOnlineTrack) return
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (!isDownloaded && downloadProgress == null) {
+                    onDownloadClick()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            downloadProgress != null -> {
+                CircularProgressIndicator(
+                    progress = { downloadProgress },
+                    color = LivelyPalette.EmeraldGlow,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            isDownloaded -> {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "Downloaded",
+                    tint = LivelyPalette.EmeraldGlow,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            else -> {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = "Download offline",
+                    tint = LivelyPalette.CyanPrism,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun GlassTrackSquareCard(
     track: Track,
     isCurrent: Boolean,
+    isPlaying: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
     onPlay: () -> Unit,
+    onDownload: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onEnqueueNext: () -> Unit,
     modifier: Modifier = Modifier,
@@ -202,9 +270,9 @@ fun GlassTrackSquareCard(
 
     LivelyGlassBox(
         modifier = modifier
-            .width(156.dp)
-            .clickable(onClick = onPlay),
-        shape = RoundedCornerShape(20.dp),
+            .width(160.dp)
+            .appleBounceClick(onClick = onPlay),
+        shape = RoundedCornerShape(24.dp),
         accentTint = if (isCurrent) LivelyPalette.EmeraldGlow else null,
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
@@ -213,8 +281,8 @@ fun GlassTrackSquareCard(
                     artworkUrl = track.artworkUrl,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(136.dp),
-                    shape = RoundedCornerShape(14.dp),
+                        .height(138.dp),
+                    shape = RoundedCornerShape(16.dp),
                 )
                 if (track.durationMs > 0L) {
                     Box(
@@ -222,7 +290,7 @@ fun GlassTrackSquareCard(
                             .align(Alignment.BottomStart)
                             .padding(6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color.Black.copy(alpha = 0.65f))
+                            .background(Color.Black.copy(alpha = 0.68f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
@@ -233,24 +301,60 @@ fun GlassTrackSquareCard(
                         )
                     }
                 }
+                if (isDownloaded || downloadProgress != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .padding(4.dp),
+                    ) {
+                        if (downloadProgress != null) {
+                            CircularProgressIndicator(
+                                progress = { downloadProgress },
+                                color = LivelyPalette.EmeraldGlow,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Downloaded",
+                                tint = LivelyPalette.EmeraldGlow,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isCurrent) LivelyPalette.EmeraldGlow else Color.Black.copy(alpha = 0.65f),
+                            if (isCurrent) LivelyPalette.EmeraldGlow else Color.Black.copy(alpha = 0.72f),
                         )
-                        .clickable(onClick = onPlay),
+                        .appleBounceClick(onClick = onPlay),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = if (isCurrent) Icons.Rounded.Equalizer else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play",
-                        tint = if (isCurrent) Color(0xFF03140E) else Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    if (isCurrent) {
+                        LiquidEqualizerBars(
+                            isPlaying = isPlaying,
+                            barCount = 3,
+                            barWidth = 2.5.dp,
+                            maxHeight = 14.dp,
+                            color = Color(0xFF03140E),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -290,6 +394,11 @@ fun GlassTrackSquareCard(
                     TrackOptionsDropdown(
                         expanded = menuExpanded,
                         onDismiss = { menuExpanded = false },
+                        showDownload = track.source == TrackSource.ONLINE && !isDownloaded && downloadProgress == null,
+                        onDownload = {
+                            menuExpanded = false
+                            onDownload()
+                        },
                         onEnqueueNext = {
                             menuExpanded = false
                             onEnqueueNext()
@@ -309,9 +418,13 @@ fun GlassTrackSquareCard(
 fun GlassTrackRow(
     track: Track,
     isCurrent: Boolean,
+    isPlaying: Boolean,
     isLiked: Boolean,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
     onPlay: () -> Unit,
     onToggleLike: () -> Unit,
+    onDownload: () -> Unit,
     onEnqueueNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
@@ -319,12 +432,13 @@ fun GlassTrackRow(
     onExtraAction: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     LivelyGlassBox(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onPlay),
-        shape = RoundedCornerShape(18.dp),
+            .appleBounceClick(onClick = onPlay),
+        shape = RoundedCornerShape(22.dp),
         accentTint = if (isCurrent) LivelyPalette.EmeraldGlow else null,
     ) {
         Row(
@@ -337,21 +451,22 @@ fun GlassTrackRow(
                 TrackArtworkThumb(
                     artworkUrl = track.artworkUrl,
                     modifier = Modifier.size(52.dp),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                 )
                 if (isCurrent) {
                     Box(
                         modifier = Modifier
                             .size(52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.Black.copy(alpha = 0.45f)),
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.Black.copy(alpha = 0.55f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Equalizer,
-                            contentDescription = null,
-                            tint = LivelyPalette.EmeraldGlow,
-                            modifier = Modifier.size(22.dp),
+                        LiquidEqualizerBars(
+                            isPlaying = isPlaying,
+                            barCount = 4,
+                            barWidth = 3.dp,
+                            maxHeight = 20.dp,
+                            color = LivelyPalette.EmeraldGlow,
                         )
                     }
                 }
@@ -369,20 +484,9 @@ fun GlassTrackRow(
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (track.source == TrackSource.LOCAL) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(LivelyPalette.CyanPrism.copy(alpha = 0.18f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                text = "LOCAL",
-                                color = LivelyPalette.CyanPrism,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        SmallPillTag("LOCAL", LivelyPalette.CyanPrism)
+                    } else if (isDownloaded) {
+                        SmallPillTag("OFFLINE", LivelyPalette.EmeraldGlow)
                     }
                     Text(
                         text = buildString {
@@ -399,7 +503,19 @@ fun GlassTrackRow(
                     )
                 }
             }
-            IconButton(onClick = onToggleLike, modifier = Modifier.size(36.dp)) {
+            TrackDownloadActionButton(
+                isOnlineTrack = track.source == TrackSource.ONLINE,
+                isDownloaded = isDownloaded,
+                downloadProgress = downloadProgress,
+                onDownloadClick = onDownload,
+            )
+            IconButton(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleLike()
+                },
+                modifier = Modifier.size(34.dp),
+            ) {
                 Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Like",
@@ -408,7 +524,7 @@ fun GlassTrackRow(
                 )
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = "More",
@@ -419,6 +535,11 @@ fun GlassTrackRow(
                 TrackOptionsDropdown(
                     expanded = menuExpanded,
                     onDismiss = { menuExpanded = false },
+                    showDownload = track.source == TrackSource.ONLINE && !isDownloaded && downloadProgress == null,
+                    onDownload = {
+                        menuExpanded = false
+                        onDownload()
+                    },
                     onEnqueueNext = {
                         menuExpanded = false
                         onEnqueueNext()
@@ -441,9 +562,29 @@ fun GlassTrackRow(
 }
 
 @Composable
+private fun SmallPillTag(label: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .padding(end = 6.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.20f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
 private fun TrackOptionsDropdown(
     expanded: Boolean,
     onDismiss: () -> Unit,
+    showDownload: Boolean,
+    onDownload: () -> Unit,
     onEnqueueNext: () -> Unit,
     onAddToPlaylist: () -> Unit,
     extraLabel: String? = null,
@@ -454,17 +595,26 @@ private fun TrackOptionsDropdown(
         onDismissRequest = onDismiss,
         modifier = Modifier.background(Color(0xFF121A2F)),
     ) {
+        if (showDownload) {
+            DropdownMenuItem(
+                text = { Text("Download Offline", color = LivelyPalette.TextPrimary) },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
+                },
+                onClick = onDownload,
+            )
+        }
         DropdownMenuItem(
             text = { Text("Play Next in Queue", color = LivelyPalette.TextPrimary) },
             leadingIcon = {
-                Icon(Icons.Rounded.QueueMusic, contentDescription = null, tint = LivelyPalette.CyanPrism)
+                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null, tint = LivelyPalette.CyanPrism)
             },
             onClick = onEnqueueNext,
         )
         DropdownMenuItem(
             text = { Text("Add to Playlist", color = LivelyPalette.TextPrimary) },
             leadingIcon = {
-                Icon(Icons.Rounded.PlaylistAdd, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
+                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
             },
             onClick = onAddToPlaylist,
         )
@@ -483,9 +633,12 @@ private fun TrackOptionsDropdown(
 @Composable
 fun GlassMiniPlayer(
     playerState: PlayerUiState,
+    isDownloaded: Boolean,
+    downloadProgress: Float?,
     onOpenPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
+    onDownload: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = playerState.currentTrack
@@ -505,8 +658,19 @@ fun GlassMiniPlayer(
             LivelyGlassBox(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onOpenPlayer),
-                shape = RoundedCornerShape(22.dp),
+                    .pointerInput(track.id) {
+                        var totalDrag = 0f
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                if (totalDrag < -40f) onOpenPlayer()
+                                totalDrag = 0f
+                            },
+                        ) { _, dragAmount ->
+                            totalDrag += dragAmount
+                        }
+                    }
+                    .appleBounceClick(onClick = onOpenPlayer),
+                shape = RoundedCornerShape(26.dp),
                 useContentLayerBlur = true,
                 accentTint = LivelyPalette.CyanPrism,
             ) {
@@ -517,11 +681,30 @@ fun GlassMiniPlayer(
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TrackArtworkThumb(
-                            artworkUrl = track.artworkUrl,
-                            modifier = Modifier.size(44.dp),
-                            shape = RoundedCornerShape(12.dp),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            TrackArtworkThumb(
+                                artworkUrl = track.artworkUrl,
+                                modifier = Modifier.size(46.dp),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            if (playerState.isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.Black.copy(alpha = 0.42f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LiquidEqualizerBars(
+                                        isPlaying = true,
+                                        barCount = 3,
+                                        barWidth = 3.dp,
+                                        maxHeight = 16.dp,
+                                        color = LivelyPalette.EmeraldGlow,
+                                    )
+                                }
+                            }
+                        }
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -533,13 +716,23 @@ fun GlassMiniPlayer(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (playerState.isBuffering) "Loading stream…" else track.artist,
+                                text = when {
+                                    playerState.isBuffering -> "Buffering stream…"
+                                    playerState.streamBitrateKbps > 0 -> "${track.artist} • ${playerState.streamBitrateKbps} kbps"
+                                    else -> track.artist
+                                },
                                 color = if (playerState.isBuffering) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        TrackDownloadActionButton(
+                            isOnlineTrack = track.source == TrackSource.ONLINE,
+                            isDownloaded = isDownloaded,
+                            downloadProgress = downloadProgress,
+                            onDownloadClick = { onDownload(track) },
+                        )
                         if (playerState.isBuffering) {
                             CircularProgressIndicator(
                                 color = LivelyPalette.EmeraldGlow,
@@ -573,7 +766,7 @@ fun GlassMiniPlayer(
                     LinearProgressIndicator(
                         progress = { progress },
                         color = LivelyPalette.EmeraldGlow,
-                        trackColor = Color.White.copy(alpha = 0.12f),
+                        trackColor = Color.White.copy(alpha = 0.14f),
                         strokeCap = StrokeCap.Round,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -585,64 +778,97 @@ fun GlassMiniPlayer(
     }
 }
 
+/**
+ * Apple iOS Liquid Glass Tab Pill Bar with animated sliding selection indicator.
+ */
 @Composable
 fun GlassBottomNavBar(
     current: AppDestination,
     onSelect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptic = LocalHapticFeedback.current
+    val items = AppDestination.entries
+    val selectedIndex = items.indexOf(current).coerceAtLeast(0)
+
     LivelyGlassBox(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(32.dp),
         useContentLayerBlur = true,
         accentTint = LivelyPalette.VioletAura,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(6.dp),
         ) {
-            AppDestination.entries.forEach { dest ->
-                val selected = dest == current
-                val icon = when (dest) {
-                    AppDestination.HOME -> Icons.Rounded.Home
-                    AppDestination.SEARCH -> Icons.Rounded.Search
-                    AppDestination.LIBRARY -> Icons.Rounded.LibraryMusic
-                    AppDestination.SETTINGS -> Icons.Rounded.Settings
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (selected) {
-                                LivelyPalette.EmeraldGlow.copy(alpha = 0.16f)
-                            } else {
-                                Color.Transparent
+            val tabWidth = maxWidth / items.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = tabWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "liquidTabPillOffset",
+            )
+
+            // Sliding Apple Liquid Glass pill indicator behind active item
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(tabWidth)
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                LivelyPalette.EmeraldGlow.copy(alpha = 0.28f),
+                                LivelyPalette.CyanPrism.copy(alpha = 0.14f),
+                            ),
+                        ),
+                    ),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { dest ->
+                    val selected = dest == current
+                    val icon = when (dest) {
+                        AppDestination.HOME -> Icons.Rounded.Home
+                        AppDestination.SEARCH -> Icons.Rounded.Search
+                        AppDestination.LIBRARY -> Icons.Rounded.LibraryMusic
+                        AppDestination.SETTINGS -> Icons.Rounded.Settings
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(dest)
                             },
-                        )
-                        .clickable { onSelect(dest) }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = dest.label,
-                            tint = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = dest.label,
-                            color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = dest.label,
+                                tint = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = dest.label,
+                                color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
                     }
                 }
             }
@@ -662,7 +888,7 @@ fun AddToPlaylistDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         LivelyGlassBox(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             useContentLayerBlur = true,
             accentTint = LivelyPalette.EmeraldGlow,
         ) {
@@ -783,7 +1009,7 @@ fun CreatePlaylistDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         LivelyGlassBox(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             useContentLayerBlur = true,
             accentTint = LivelyPalette.CyanPrism,
         ) {
@@ -851,7 +1077,7 @@ fun ImportSpotifyPlaylistDialog(
 
     Dialog(onDismissRequest = { if (!state.isRunning) onDismiss() }) {
         LivelyGlassBox(
-            shape = RoundedCornerShape(26.dp),
+            shape = RoundedCornerShape(28.dp),
             useContentLayerBlur = true,
             accentTint = LivelyPalette.EmeraldGlow,
         ) {
