@@ -34,3 +34,4 @@ plugins {
 rootProject.name = "LivelyMusic"
 
 include(":app")
+include(":desktop")

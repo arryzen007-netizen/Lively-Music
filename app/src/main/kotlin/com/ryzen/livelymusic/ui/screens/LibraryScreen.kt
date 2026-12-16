@@ -66,7 +66,7 @@ import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
 import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.ui.components.GlassTrackRow
-import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
+import com.ryzen.livelymusic.ui.components.LivelyScreenHeader
 import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
@@ -85,6 +85,7 @@ fun LibraryScreen(
     downloadProgress: Map<String, Float>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    initialTab: Int = 0,
     bottomOverlayPadding: Dp,
     resolvePlaylistTracks: (UserPlaylist) -> List<Track>,
     onRefreshLocal: () -> Unit,
@@ -101,7 +102,10 @@ fun LibraryScreen(
     onRemoveFromPlaylist: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(initialTab) }
+    LaunchedEffect(initialTab) {
+        selectedTab = initialTab
+    }
     var activePlaylistId by remember { mutableStateOf<String?>(null) }
 
     val audioPermission = remember {
@@ -132,8 +136,9 @@ fun LibraryScreen(
     val activePlaylist = playlists.firstOrNull { it.id == activePlaylistId }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LivelyGlassTopBar(
-            subtitle = "Favorites, Spotify playlists, offline downloads & device",
+        LivelyScreenHeader(
+            title = "Library",
+            subtitle = "Favorites, Spotify playlists, offline & device",
             trailingContent = {
                 IconButton(onClick = onOpenCreatePlaylist) {
                     Icon(
@@ -546,6 +551,7 @@ private fun PlaylistDetailView(
     downloadProgress: Map<String, Float>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    initialTab: Int = 0,
     bottomOverlayPadding: Dp,
     onBack: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -78,15 +77,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
-import com.ryzen.livelymusic.R
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import com.ryzen.livelymusic.data.model.UserPlaylist
@@ -100,69 +96,36 @@ import com.ryzen.livelymusic.ui.theme.LivelyPalette
 import com.ryzen.livelymusic.ui.theme.appleBounceClick
 
 @Composable
-fun LivelyGlassTopBar(
+fun LivelyScreenHeader(
+    title: String,
     subtitle: String? = null,
     trailingContent: @Composable () -> Unit = {},
 ) {
-    LivelyGlassBox(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp),
-        useContentLayerBlur = true,
-        accentTint = LivelyPalette.EmeraldGlow,
+            .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.lively_logo),
-                contentDescription = stringResource(id = R.string.app_name),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = LivelyPalette.TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
             )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(id = R.string.app_name),
-                        color = LivelyPalette.TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(LivelyPalette.EmeraldGlow.copy(alpha = 0.18f))
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "by ${stringResource(id = R.string.author_name)}",
-                            color = LivelyPalette.EmeraldGlow,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        color = LivelyPalette.TextSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = LivelyPalette.TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            trailingContent()
         }
+        trailingContent()
     }
 }
 

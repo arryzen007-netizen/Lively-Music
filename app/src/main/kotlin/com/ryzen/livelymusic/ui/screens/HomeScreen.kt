@@ -51,7 +51,7 @@ import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.ui.HomeUiState
 import com.ryzen.livelymusic.ui.components.GlassTrackRow
 import com.ryzen.livelymusic.ui.components.GlassTrackSquareCard
-import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
+import com.ryzen.livelymusic.ui.components.LivelyScreenHeader
 import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
 import com.ryzen.livelymusic.ui.components.TrackDownloadActionButton
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
@@ -89,17 +89,20 @@ fun HomeScreen(
     }
 
     val quickMoods = listOf(
-        "Top Hits 2026",
+        "Haryanvi Hits",
+        "Punjabi Hits",
+        "Masoom Sharma",
+        "Karan Aujla",
+        "Dhanda Nyoliwala",
+        "Diljit Dosanjh",
         "Chill Lo-Fi",
         "Bass Boosted",
-        "Bollywood",
-        "Synthwave",
-        "Acoustic",
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LivelyGlassTopBar(
-            subtitle = "${audioQuality.shortBadge} Consistent",
+        LivelyScreenHeader(
+            title = "Home",
+            subtitle = "${audioQuality.shortBadge} Locked",
             trailingContent = {
                 Row {
                     IconButton(onClick = onOpenEqualizer) {

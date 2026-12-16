@@ -8,6 +8,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryzen.livelymusic.LivelyMusicApp
+import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
 import com.ryzen.livelymusic.data.model.SearchFilter
 import com.ryzen.livelymusic.data.model.Track
@@ -77,7 +78,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshHome() {
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(isLoading = true, error = null)
-            runCatching { onlineSource.loadDiscoverSections() }
+            val topArtists = libraryStore.getTopPlayedArtists(limit = 3)
+            val prefs = libraryStore.homePersonalization.value
+            runCatching { onlineSource.loadDiscoverSections(topArtists, prefs) }
                 .onSuccess { sections ->
                     _homeState.value = HomeUiState(
                         sections = sections,
@@ -93,6 +96,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
         }
+    }
+
+    fun updateHomePersonalization(config: HomePersonalizationConfig) {
+        libraryStore.setHomePersonalization(config)
+        refreshHome()
+    }
+
+    fun resetPersonalizationHistory() {
+        libraryStore.resetPlaybackHistoryStats()
+        refreshHome()
     }
 
     fun updateSearchQuery(query: String) {

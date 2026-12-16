@@ -1,9 +1,11 @@
 /*
  * Copyright (c) 2026 ryzen. All rights reserved.
- * Lively Music — Independent Audio Experience by ryzen.
+ * App created by ryzen.
  */
 package com.ryzen.livelymusic.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,25 +28,40 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -57,14 +75,46 @@ import com.ryzen.livelymusic.data.model.AppThemePreset
 import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.CacheSizeOption
 import com.ryzen.livelymusic.data.model.CrossfadeOption
-import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.model.GlassIntensity
+import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.formatBytes
-import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
+import com.ryzen.livelymusic.playback.AudioEffectsManager
+import com.ryzen.livelymusic.playback.EqualizerUiState
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
 import com.ryzen.livelymusic.ui.theme.appleBounceClick
+
+private enum class SettingsMainObject(
+    val title: String,
+    val description: String,
+    val icon: ImageVector,
+) {
+    THEME("Theme", "Colors, glass depth & artwork refraction", Icons.Rounded.ColorLens),
+    AUDIO("Audio", "Bitrate lock, studio EQ & music cache", Icons.Rounded.GraphicEq),
+    PLAYBACK("Playback", "Crossfade & playback home personalization", Icons.Rounded.PlayCircleOutline),
+    APP("Storage & App", "Offline songs & app info", Icons.Rounded.Info),
+}
+
+private enum class SettingsSubObject(
+    val parent: SettingsMainObject,
+    val title: String,
+    val icon: ImageVector,
+) {
+    THEME_PALETTE(SettingsMainObject.THEME, "Color Themes", Icons.Rounded.ColorLens),
+    THEME_GLASS_DEPTH(SettingsMainObject.THEME, "Liquid Glass Depth", Icons.Rounded.Layers),
+    THEME_ARTWORK_AURA(SettingsMainObject.THEME, "Dynamic Cover Aura", Icons.Rounded.AutoAwesome),
+
+    AUDIO_QUALITY(SettingsMainObject.AUDIO, "Quality Lock", Icons.Rounded.HighQuality),
+    AUDIO_EQUALIZER(SettingsMainObject.AUDIO, "Studio Equalizer", Icons.Rounded.Equalizer),
+    AUDIO_CACHE(SettingsMainObject.AUDIO, "Music Stream Cache", Icons.Rounded.Cached),
+
+    PLAYBACK_CROSSFADE(SettingsMainObject.PLAYBACK, "Crossfade", Icons.Rounded.Tune),
+    PLAYBACK_HOME(SettingsMainObject.PLAYBACK, "Home Personalization", Icons.Rounded.Home),
+
+    APP_OFFLINE(SettingsMainObject.APP, "Offline App Downloads", Icons.Rounded.DownloadDone),
+    APP_ABOUT(SettingsMainObject.APP, "About", Icons.Rounded.Info),
+}
 
 @Composable
 fun SettingsScreen(
@@ -75,446 +125,703 @@ fun SettingsScreen(
     crossfadeSeconds: Int,
     cacheSizeMb: Int,
     cacheUsedBytes: Long,
-    eqConfig: EqualizerConfig,
+    eqState: EqualizerUiState,
+    homePersonalization: HomePersonalizationConfig,
+    offlineCount: Int,
+    offlineBytes: Long,
     bottomOverlayPadding: Dp,
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectGlassIntensity: (GlassIntensity) -> Unit,
     onToggleDynamicGlow: (Boolean) -> Unit,
     onSelectAudioQuality: (AudioQualityPref) -> Unit,
     onSelectCrossfadeSeconds: (Int) -> Unit,
-    onOpenEqualizer: () -> Unit,
+    onToggleEqEnabled: (Boolean) -> Unit,
+    onSelectEqPreset: (String) -> Unit,
+    onChangeEqBandDb: (Int, Float) -> Unit,
+    onChangeBassBoost: (Int) -> Unit,
+    onChangeVirtualizer: (Int) -> Unit,
     onSelectCacheLimitMb: (Int) -> Unit,
     onClearCache: () -> Unit,
+    onUpdateHomePersonalization: (HomePersonalizationConfig) -> Unit,
+    onResetPlaybackStats: () -> Unit,
+    onOpenOfflineLibrary: () -> Unit,
 ) {
+    var selectedMain by remember { mutableStateOf<SettingsMainObject?>(null) }
+    var selectedSub by remember { mutableStateOf<SettingsSubObject?>(null) }
+
+    BackHandler(enabled = selectedSub != null || selectedMain != null) {
+        when {
+            selectedSub != null -> selectedSub = null
+            selectedMain != null -> selectedMain = null
+        }
+    }
+
+    val headerTitle = when {
+        selectedSub != null -> selectedSub!!.title
+        selectedMain != null -> selectedMain!!.title
+        else -> "Settings"
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        LivelyGlassTopBar(subtitle = "Apple Liquid Glass • Themes, Sound, Cache & Ownership")
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = 14.dp,
-                end = 14.dp,
-                top = 8.dp,
-                bottom = bottomOverlayPadding,
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        // Minimal drill-down header (no "Lively Music" banner)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 1. Multiple Apple Liquid Glass Themes
-            item {
-                LivelyGlassBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    accentTint = LivelyPalette.EmeraldGlow,
+            if (selectedMain != null || selectedSub != null) {
+                IconButton(
+                    onClick = {
+                        if (selectedSub != null) selectedSub = null else selectedMain = null
+                    },
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.ColorLens, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Liquid Glass Themes",
-                                color = LivelyPalette.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = LivelyPalette.TextPrimary,
+                    )
+                }
+            }
+            Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text(
+                    text = headerTitle,
+                    color = LivelyPalette.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (selectedSub != null) {
+                    Text(
+                        text = "${selectedSub!!.parent.title} > ${selectedSub!!.title}",
+                        color = LivelyPalette.TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                } else if (selectedMain != null) {
+                    Text(
+                        text = "Select an option to customize",
+                        color = LivelyPalette.TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+        }
+
+        AnimatedContent(
+            targetState = Triple(selectedMain, selectedSub, Unit),
+            label = "settingsHierarchy",
+            modifier = Modifier.weight(1f),
+        ) { (mainObj, subObj, _) ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 6.dp,
+                    bottom = bottomOverlayPadding,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when {
+                    // LEVEL 1: MAIN SETTINGS OBJECTS (NO DIRECT EDITING!)
+                    mainObj == null && subObj == null -> {
+                        items(SettingsMainObject.entries) { category ->
+                            val summary = when (category) {
+                                SettingsMainObject.THEME -> "${themePreset.label} • ${glassIntensity.label}"
+                                SettingsMainObject.AUDIO -> "${audioQuality.shortBadge} • EQ ${if (eqState.config.enabled) eqState.config.presetName else "Off"}"
+                                SettingsMainObject.PLAYBACK -> "Crossfade ${if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"} • Personalized ${if (homePersonalization.enabled) "On" else "Off"}"
+                                SettingsMainObject.APP -> "$offlineCount offline • App created by ryzen"
+                            }
+                            DrillDownRowCard(
+                                icon = category.icon,
+                                title = category.title,
+                                subtitle = category.description,
+                                valueBadge = summary,
+                                accent = when (category) {
+                                    SettingsMainObject.THEME -> LivelyPalette.EmeraldGlow
+                                    SettingsMainObject.AUDIO -> LivelyPalette.CyanPrism
+                                    SettingsMainObject.PLAYBACK -> LivelyPalette.VioletAura
+                                    SettingsMainObject.APP -> LivelyPalette.EmeraldGlow
+                                },
+                                onClick = { selectedMain = category },
                             )
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Switch color palette and frosted refraction across the entire UI.",
-                            color = LivelyPalette.TextSecondary,
-                            fontSize = 12.sp,
+                    }
+
+                    // LEVEL 2: SUB-OBJECTS OF CHOSEN CATEGORY (STILL NO DIRECT EDITING!)
+                    subObj == null && mainObj != null -> {
+                        val children = SettingsSubObject.entries.filter { it.parent == mainObj }
+                        items(children) { item ->
+                            val currentValue = when (item) {
+                                SettingsSubObject.THEME_PALETTE -> themePreset.label
+                                SettingsSubObject.THEME_GLASS_DEPTH -> glassIntensity.label
+                                SettingsSubObject.THEME_ARTWORK_AURA -> if (dynamicArtworkGlow) "Enabled" else "Off"
+                                SettingsSubObject.AUDIO_QUALITY -> audioQuality.shortBadge
+                                SettingsSubObject.AUDIO_EQUALIZER -> if (eqState.config.enabled) eqState.config.presetName else "Off"
+                                SettingsSubObject.AUDIO_CACHE -> "${formatBytes(cacheUsedBytes)} / ${cacheSizeMb} MB"
+                                SettingsSubObject.PLAYBACK_CROSSFADE -> if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"
+                                SettingsSubObject.PLAYBACK_HOME -> if (homePersonalization.enabled) "Active" else "Off"
+                                SettingsSubObject.APP_OFFLINE -> "$offlineCount track(s)"
+                                SettingsSubObject.APP_ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
+                            }
+                            DrillDownRowCard(
+                                icon = item.icon,
+                                title = item.title,
+                                subtitle = "Tap to open editor",
+                                valueBadge = currentValue,
+                                accent = LivelyPalette.CyanPrism,
+                                onClick = { selectedSub = item },
+                            )
+                        }
+                    }
+
+                    // LEVEL 3: SUB-SUB-OBJECT EDITOR PAGES (EDITING LIVES EXCLUSIVELY HERE!)
+                    subObj != null -> {
+                        item {
+                            when (subObj) {
+                                SettingsSubObject.THEME_PALETTE -> ThemePaletteEditor(
+                                    current = themePreset,
+                                    onSelect = onSelectThemePreset,
+                                )
+
+                                SettingsSubObject.THEME_GLASS_DEPTH -> GlassDepthEditor(
+                                    current = glassIntensity,
+                                    onSelect = onSelectGlassIntensity,
+                                )
+
+                                SettingsSubObject.THEME_ARTWORK_AURA -> ArtworkAuraEditor(
+                                    enabled = dynamicArtworkGlow,
+                                    onToggle = onToggleDynamicGlow,
+                                )
+
+                                SettingsSubObject.AUDIO_QUALITY -> QualityLockEditor(
+                                    current = audioQuality,
+                                    onSelect = onSelectAudioQuality,
+                                )
+
+                                SettingsSubObject.AUDIO_EQUALIZER -> InlineEqualizerEditor(
+                                    state = eqState,
+                                    onToggleEnabled = onToggleEqEnabled,
+                                    onSelectPreset = onSelectEqPreset,
+                                    onChangeBandDb = onChangeEqBandDb,
+                                    onChangeBassBoost = onChangeBassBoost,
+                                    onChangeVirtualizer = onChangeVirtualizer,
+                                )
+
+                                SettingsSubObject.AUDIO_CACHE -> MusicCacheEditor(
+                                    usedBytes = cacheUsedBytes,
+                                    limitMb = cacheSizeMb,
+                                    onSelectLimitMb = onSelectCacheLimitMb,
+                                    onClearCache = onClearCache,
+                                )
+
+                                SettingsSubObject.PLAYBACK_CROSSFADE -> CrossfadeEditor(
+                                    seconds = crossfadeSeconds,
+                                    onSelect = onSelectCrossfadeSeconds,
+                                )
+
+                                SettingsSubObject.PLAYBACK_HOME -> HomePersonalizationEditor(
+                                    config = homePersonalization,
+                                    onUpdate = onUpdateHomePersonalization,
+                                    onResetHistory = onResetPlaybackStats,
+                                )
+
+                                SettingsSubObject.APP_OFFLINE -> OfflineStorageEditor(
+                                    count = offlineCount,
+                                    totalBytes = offlineBytes,
+                                    onOpenDownloads = onOpenOfflineLibrary,
+                                )
+
+                                SettingsSubObject.APP_ABOUT -> AboutAppCard()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrillDownRowCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    valueBadge: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    LivelyGlassBox(
+        modifier = Modifier
+            .fillMaxWidth()
+            .appleBounceClick(onClick = onClick),
+        shape = RoundedCornerShape(24.dp),
+        accentTint = accent,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = LivelyPalette.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = subtitle,
+                    color = LivelyPalette.TextSecondary,
+                    fontSize = 11.sp,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = valueBadge,
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open",
+                tint = LivelyPalette.TextSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemePaletteEditor(
+    current: AppThemePreset,
+    onSelect: (AppThemePreset) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Choose Liquid Glass Theme", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            AppThemePreset.entries.forEach { preset ->
+                val selected = preset == current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(preset.cardHex).copy(alpha = if (selected) 0.92f else 0.58f))
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) Color(preset.primaryHex) else Color.White.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(18.dp),
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(AppThemePreset.entries) { preset ->
-                                val selected = preset == themePreset
-                                Box(
-                                    modifier = Modifier
-                                        .width(126.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(
-                                            Color(preset.cardHex).copy(alpha = if (selected) 0.92f else 0.65f),
-                                        )
-                                        .border(
-                                            width = if (selected) 1.5.dp else 1.dp,
-                                            color = if (selected) Color(preset.primaryHex) else Color.White.copy(alpha = 0.16f),
-                                            shape = RoundedCornerShape(18.dp),
-                                        )
-                                        .appleBounceClick { onSelectThemePreset(preset) }
-                                        .padding(12.dp),
-                                ) {
-                                    Column {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(28.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        Brush.linearGradient(
-                                                            colors = listOf(
-                                                                Color(preset.primaryHex),
-                                                                Color(preset.secondaryHex),
-                                                                Color(preset.tertiaryHex),
-                                                            ),
-                                                        ),
-                                                    ),
-                                            )
-                                            if (selected) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Check,
-                                                    contentDescription = "Selected",
-                                                    tint = Color(preset.primaryHex),
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = preset.label,
-                                            color = LivelyPalette.TextPrimary,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Apple Liquid Glass Frost Depth & Dynamic Aura
-            item {
-                LivelyGlassBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    accentTint = LivelyPalette.CyanPrism,
+                        .appleBounceClick { onSelect(preset) }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = LivelyPalette.CyanPrism)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "iOS Liquid Glass Depth",
-                                color = LivelyPalette.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            GlassIntensity.entries.forEach { level ->
-                                val selected = level == glassIntensity
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
-                                        )
-                                        .appleBounceClick { onSelectGlassIntensity(level) }
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = level.label,
-                                        color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = LivelyPalette.CyanPrism)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Dynamic Cover Art Aura",
-                                    color = LivelyPalette.TextPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "Refract active album colors through every glass card",
-                                    color = LivelyPalette.TextSecondary,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                            Switch(
-                                checked = dynamicArtworkGlow,
-                                onCheckedChange = onToggleDynamicGlow,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color(0xFF03140E),
-                                    checkedTrackColor = LivelyPalette.EmeraldGlow,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3. Consistent Audio Quality + Crossfade + Equalizer
-            item {
-                LivelyGlassBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    accentTint = LivelyPalette.VioletAura,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.HighQuality, contentDescription = null, tint = LivelyPalette.CyanPrism)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Consistent Audio Quality Lock",
-                                color = LivelyPalette.TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Disables adaptive bitrate downgrades so streams stay locked to your selected tier.",
-                            color = LivelyPalette.TextSecondary,
-                            fontSize = 11.sp,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        AudioQualityPref.entries.forEach { pref ->
-                            val selected = pref == audioQuality
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f),
-                                    )
-                                    .appleBounceClick { onSelectAudioQuality(pref) }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = pref.label,
-                                    color = if (selected) LivelyPalette.CyanPrism else LivelyPalette.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (selected) {
-                                    Text(
-                                        text = "LOCKED",
-                                        color = LivelyPalette.CyanPrism,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Tune, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Crossfade Transitions",
-                                color = LivelyPalette.TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            CrossfadeOption.entries.forEach { opt ->
-                                val selected = opt.seconds == crossfadeSeconds
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
-                                        )
-                                        .appleBounceClick { onSelectCrossfadeSeconds(opt.seconds) }
-                                        .padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = opt.label,
-                                        color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(LivelyPalette.VioletAura.copy(alpha = 0.16f))
-                                .appleBounceClick(onClick = onOpenEqualizer)
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Equalizer, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Studio Equalizer & Bass Boost",
-                                    color = LivelyPalette.TextPrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = if (eqConfig.enabled) "Active • Preset: ${eqConfig.presetName}" else "Off • Tap to tune bands & bass",
-                                    color = LivelyPalette.TextSecondary,
-                                    fontSize = 11.sp,
-                                )
-                            }
-                            Text(
-                                text = "Open",
-                                color = LivelyPalette.EmeraldGlow,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Music Caching Controls
-            item {
-                LivelyGlassBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(26.dp),
-                    accentTint = LivelyPalette.CyanPrism,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Cached, contentDescription = null, tint = LivelyPalette.CyanPrism)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Music Stream Cache",
-                                    color = LivelyPalette.TextPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = "Used: ${formatBytes(cacheUsedBytes)} / ${cacheSizeMb} MB limit",
-                                    color = LivelyPalette.TextSecondary,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                            LivelyGlassSurfaceButton(onClick = onClearCache) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DeleteSweep,
-                                        contentDescription = null,
-                                        tint = LivelyPalette.RoseAccent,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Clear", color = LivelyPalette.RoseAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CacheSizeOption.entries.forEach { opt ->
-                                val selected = opt.sizeMb == cacheSizeMb
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                                        )
-                                        .appleBounceClick { onSelectCacheLimitMb(opt.sizeMb) }
-                                        .padding(vertical = 9.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = opt.label,
-                                        color = if (selected) LivelyPalette.CyanPrism else LivelyPalette.TextPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Minimal App Brand Card (App created by ryzen only — no extra user/package clutter)
-            item {
-                LivelyGlassBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    accentTint = LivelyPalette.VioletAura,
-                ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.lively_logo),
-                            contentDescription = stringResource(id = R.string.app_name),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(22.dp)),
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(id = R.string.app_name),
-                            color = LivelyPalette.TextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(id = R.string.app_created_by),
-                            color = LivelyPalette.EmeraldGlow,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Version ${BuildConfig.VERSION_NAME}",
-                            color = LivelyPalette.TextSecondary,
-                            fontSize = 12.sp,
-                        )
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(preset.primaryHex), Color(preset.secondaryHex), Color(preset.tertiaryHex)),
+                                ),
+                            ),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = preset.label,
+                        color = LivelyPalette.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color(preset.primaryHex))
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GlassDepthEditor(
+    current: GlassIntensity,
+    onSelect: (GlassIntensity) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Frosted Glass Blur Depth", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            GlassIntensity.entries.forEach { level ->
+                val selected = level == current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                        .appleBounceClick { onSelect(level) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(level.label, color = LivelyPalette.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("${level.blurRadiusDp.toInt()} dp blur radius", color = LivelyPalette.TextSecondary, fontSize = 11.sp)
+                    }
+                    if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = LivelyPalette.EmeraldGlow)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkAuraEditor(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Dynamic Cover Art Aura", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Blend the playing track's artwork softly beneath every frosted Liquid Glass surface.",
+                    color = LivelyPalette.TextSecondary,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF03140E),
+                    checkedTrackColor = LivelyPalette.EmeraldGlow,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QualityLockEditor(
+    current: AudioQualityPref,
+    onSelect: (AudioQualityPref) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Consistent Audio Quality Lock", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Locks playback to the selected tier without adaptive mid-song bitrate downgrades.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
+            AudioQualityPref.entries.forEach { pref ->
+                val selected = pref == current
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+                        .appleBounceClick { onSelect(pref) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = pref.label,
+                        color = if (selected) LivelyPalette.CyanPrism else LivelyPalette.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = LivelyPalette.CyanPrism)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineEqualizerEditor(
+    state: EqualizerUiState,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectPreset: (String) -> Unit,
+    onChangeBandDb: (Int, Float) -> Unit,
+    onChangeBassBoost: (Int) -> Unit,
+    onChangeVirtualizer: (Int) -> Unit,
+) {
+    val cfg = state.config
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Studio Equalizer", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (state.isHardwareAttached) "Active on output • ${cfg.presetName}" else "Attaches when playback starts",
+                        color = LivelyPalette.TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+                Switch(
+                    checked = cfg.enabled,
+                    onCheckedChange = onToggleEnabled,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03140E), checkedTrackColor = LivelyPalette.EmeraldGlow),
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AudioEffectsManager.BUILT_IN_PRESETS.keys.toList()) { preset ->
+                    val active = cfg.enabled && cfg.presetName == preset
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.09f))
+                            .appleBounceClick { onSelectPreset(preset) }
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                    ) {
+                        Text(preset, color = if (active) Color(0xFF03140E) else LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            state.bands.forEach { band ->
+                val db = cfg.bandLevelsDb.getOrElse(band.index) { 0f }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(band.label, color = LivelyPalette.TextSecondary, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+                    Slider(
+                        value = db,
+                        onValueChange = { onChangeBandDb(band.index, it) },
+                        valueRange = state.minDb..state.maxDb,
+                        colors = SliderDefaults.colors(
+                            thumbColor = LivelyPalette.EmeraldGlow,
+                            activeTrackColor = LivelyPalette.EmeraldGlow,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("%+.1f dB".format(db), color = LivelyPalette.EmeraldGlow, fontSize = 11.sp, modifier = Modifier.width(56.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text("Bass Boost (${cfg.bassBoostStrength / 10}%)", color = LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Slider(
+                value = cfg.bassBoostStrength.toFloat(),
+                onValueChange = { onChangeBassBoost(it.toInt()) },
+                valueRange = 0f..1000f,
+                colors = SliderDefaults.colors(thumbColor = LivelyPalette.CyanPrism, activeTrackColor = LivelyPalette.CyanPrism),
+            )
+            Text("Spatial Audio (${cfg.virtualizerStrength / 10}%)", color = LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Slider(
+                value = cfg.virtualizerStrength.toFloat(),
+                onValueChange = { onChangeVirtualizer(it.toInt()) },
+                valueRange = 0f..1000f,
+                colors = SliderDefaults.colors(thumbColor = LivelyPalette.VioletAura, activeTrackColor = LivelyPalette.VioletAura),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicCacheEditor(
+    usedBytes: Long,
+    limitMb: Int,
+    onSelectLimitMb: (Int) -> Unit,
+    onClearCache: () -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Stream Cache Storage", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("Used: ${formatBytes(usedBytes)} / $limitMb MB", color = LivelyPalette.TextSecondary, fontSize = 12.sp)
+                }
+                LivelyGlassSurfaceButton(onClick = onClearCache) {
+                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = LivelyPalette.RoseAccent, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Clear", color = LivelyPalette.RoseAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CacheSizeOption.entries.forEach { opt ->
+                    val selected = opt.sizeMb == limitMb
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .appleBounceClick { onSelectLimitMb(opt.sizeMb) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(opt.label, color = if (selected) LivelyPalette.CyanPrism else LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrossfadeEditor(
+    seconds: Int,
+    onSelect: (Int) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Crossfade Duration", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Smoothly fades between ending and incoming songs.", color = LivelyPalette.TextSecondary, fontSize = 12.sp)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CrossfadeOption.entries.forEach { opt ->
+                    val selected = opt.seconds == seconds
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .appleBounceClick { onSelect(opt.seconds) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(opt.label, color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePersonalizationEditor(
+    config: HomePersonalizationConfig,
+    onUpdate: (HomePersonalizationConfig) -> Unit,
+    onResetHistory: () -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.VioletAura) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Home Feed Personalization", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            PersonalizationToggleRow("Personalize from Playback History", config.enabled) {
+                onUpdate(config.copy(enabled = it))
+            }
+            PersonalizationToggleRow("Haryanvi 320 kbps Catalog", config.showHaryanviCatalog) {
+                onUpdate(config.copy(showHaryanviCatalog = it))
+            }
+            PersonalizationToggleRow("Punjabi 320 kbps Catalog", config.showPunjabiCatalog) {
+                onUpdate(config.copy(showPunjabiCatalog = it))
+            }
+            PersonalizationToggleRow("Global & Bollywood 320 kbps", config.showGlobalHits) {
+                onUpdate(config.copy(showGlobalHits = it))
+            }
+            LivelyGlassSurfaceButton(onClick = onResetHistory) {
+                Text(
+                    "Reset Listening Taste Profile",
+                    color = LivelyPalette.RoseAccent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonalizationToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = LivelyPalette.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03140E), checkedTrackColor = LivelyPalette.EmeraldGlow),
+        )
+    }
+}
+
+@Composable
+private fun OfflineStorageEditor(
+    count: Int,
+    totalBytes: Long,
+    onOpenDownloads: () -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("App-Only Offline Storage", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "$count track(s) stored inside the app (${formatBytes(totalBytes)}).",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 13.sp,
+            )
+            LivelyGlassSurfaceButton(
+                onClick = onOpenDownloads,
+                containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.22f),
+                borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+            ) {
+                Text(
+                    "Open Offline Library",
+                    color = LivelyPalette.EmeraldGlow,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutAppCard() {
+    LivelyGlassBox(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        accentTint = LivelyPalette.VioletAura,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.lively_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(74.dp)
+                    .clip(RoundedCornerShape(22.dp)),
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = stringResource(id = R.string.app_created_by),
+                color = LivelyPalette.EmeraldGlow,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Version ${BuildConfig.VERSION_NAME}",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
         }
     }
 }

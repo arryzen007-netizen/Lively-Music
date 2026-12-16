@@ -94,6 +94,14 @@ data class EqualizerConfig(
 )
 
 @Serializable
+data class HomePersonalizationConfig(
+    val enabled: Boolean = true,
+    val showHaryanviCatalog: Boolean = true,
+    val showPunjabiCatalog: Boolean = true,
+    val showGlobalHits: Boolean = true,
+)
+
+@Serializable
 data class DownloadedTrack(
     val track: Track,
     val filePath: String,

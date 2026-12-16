@@ -1,0 +1,15 @@
+--add-modules
+"java.base"
+--add-modules
+"java.desktop"
+--add-modules
+"java.logging"
+--add-modules
+"jdk.crypto.ec"
+--strip-debug
+--no-header-files
+--no-man-pages
+--strip-native-commands
+--exclude-files=glob:/java.desktop/lib/fonts/**
+--output
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\build\\compose\\tmp\\main\\runtime"

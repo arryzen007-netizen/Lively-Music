@@ -1,0 +1,32 @@
+--input
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\build\\compose\\tmp\\createDistributableImpl\\libs"
+--runtime-image
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\build\\compose\\tmp\\main\\runtime"
+--resource-dir
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\build\\compose\\tmp\\resources"
+--java-options
+"'-Dcompose.application.resources.dir=$APPDIR\\resources'"
+--main-jar
+"desktop-9e1e95ded9caec89c15eee3d95c2a47.jar"
+--main-class
+"com.ryzen.livelymusic.desktop.MainDesktopKt"
+--java-options
+"'-Dcompose.application.configure.swing.globals=true'"
+--java-options
+"'-Dskiko.library.path=$APPDIR'"
+--type
+"app-image"
+--dest
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\build\\compose\\binaries\\main\\app"
+--name
+"Lively Music"
+--icon
+"C:\\Users\\DAYASINGH\\.gemini\\antigravity\\scratch\\lively-music\\desktop\\src\\main\\resources\\lively_logo.ico"
+--description
+"App created by ryzen"
+--copyright
+"App created by ryzen"
+--app-version
+"1.4.0"
+--vendor
+"ryzen"

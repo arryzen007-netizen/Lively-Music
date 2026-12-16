@@ -50,7 +50,7 @@ import com.ryzen.livelymusic.data.model.SearchFilter
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.ui.SearchUiState
 import com.ryzen.livelymusic.ui.components.GlassTrackRow
-import com.ryzen.livelymusic.ui.components.LivelyGlassTopBar
+import com.ryzen.livelymusic.ui.components.LivelyScreenHeader
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
 import com.ryzen.livelymusic.ui.theme.appleBounceClick
@@ -77,18 +77,18 @@ fun SearchScreen(
     onAddToPlaylist: (Track) -> Unit,
 ) {
     val moodTags = listOf(
-        "Top Global Hits",
-        "Chill Lo-Fi",
-        "Synthwave",
+        "Masoom Sharma",
+        "Karan Aujla",
+        "Dhanda Nyoliwala",
+        "Diljit Dosanjh",
+        "Haryanvi Hits",
+        "Punjabi 320k",
         "Bollywood Hits",
-        "Workout Phonk",
-        "Acoustic Vibes",
-        "Ambient Glass",
-        "Deep Focus",
+        "Chill Lo-Fi",
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LivelyGlassTopBar(subtitle = "Search online streams & offline library")
+        LivelyScreenHeader(title = "Search", subtitle = "320 kbps & Local Catalog")
 
         Column(
             modifier = Modifier

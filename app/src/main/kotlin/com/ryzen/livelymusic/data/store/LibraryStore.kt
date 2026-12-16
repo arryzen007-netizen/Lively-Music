@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 ryzen. All rights reserved.
- * Lively Music — Independent Audio Experience by ryzen.
+ * App created by ryzen.
  */
 package com.ryzen.livelymusic.data.store
 
@@ -11,6 +11,7 @@ import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.DownloadedTrack
 import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.model.GlassIntensity
+import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +27,7 @@ private data class PersistedLibraryState(
     val knownTracks: Map<String, Track> = emptyMap(),
     val likedIds: List<String> = emptyList(),
     val recentIds: List<String> = emptyList(),
+    val artistPlayCounts: Map<String, Int> = emptyMap(),
     val playlists: List<UserPlaylist> = emptyList(),
     val downloadedTracks: List<DownloadedTrack> = emptyList(),
     val searchHistory: List<String> = emptyList(),
@@ -36,6 +38,7 @@ private data class PersistedLibraryState(
     val crossfadeSeconds: Int = 4,
     val cacheSizeMb: Int = 512,
     val equalizerConfig: EqualizerConfig = EqualizerConfig(),
+    val homePersonalization: HomePersonalizationConfig = HomePersonalizationConfig(),
 )
 
 class LibraryStore(context: Context) {
@@ -86,21 +89,52 @@ class LibraryStore(context: Context) {
     private val _equalizerConfig = MutableStateFlow(state.equalizerConfig)
     val equalizerConfig: StateFlow<EqualizerConfig> = _equalizerConfig.asStateFlow()
 
+    private val _homePersonalization = MutableStateFlow(state.homePersonalization)
+    val homePersonalization: StateFlow<HomePersonalizationConfig> = _homePersonalization.asStateFlow()
+
     private val _likedIdSet = MutableStateFlow(state.likedIds.toSet())
     val likedIdSet: StateFlow<Set<String>> = _likedIdSet.asStateFlow()
-
-    fun resolveTrack(id: String): Track? = state.knownTracks[id]
 
     fun resolveTracks(ids: List<String>): List<Track> = ids.mapNotNull { state.knownTracks[it] }
 
     fun getDownloadedTrack(trackId: String): DownloadedTrack? =
         _downloadedTracks.value.firstOrNull { it.track.id == trackId && File(it.filePath).exists() }
 
+    fun getTopPlayedArtists(limit: Int = 3): List<String> =
+        state.artistPlayCounts.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+
     @Synchronized
     fun recordPlayed(track: Track) {
         val updatedKnown = state.knownTracks.toMutableMap().apply { put(track.id, track) }
         val updatedRecent = (listOf(track.id) + state.recentIds.filterNot { it == track.id }).take(40)
-        commit(state.copy(knownTracks = updatedKnown, recentIds = updatedRecent))
+        val counts = state.artistPlayCounts.toMutableMap()
+        track.artist
+            .split(",", "&", "feat.", "Feat.")
+            .map { it.trim() }
+            .filter {
+                it.length >= 2 &&
+                    !it.equals("Unknown Artist", ignoreCase = true) &&
+                    !it.equals("Local Artist", ignoreCase = true)
+            }
+            .take(2)
+            .forEach { artist ->
+                counts[artist] = (counts[artist] ?: 0) + 1
+            }
+        commit(
+            state.copy(
+                knownTracks = updatedKnown,
+                recentIds = updatedRecent,
+                artistPlayCounts = counts,
+            ),
+        )
+    }
+
+    @Synchronized
+    fun resetPlaybackHistoryStats() {
+        commit(state.copy(recentIds = emptyList(), artistPlayCounts = emptyMap()))
     }
 
     @Synchronized
@@ -232,6 +266,11 @@ class LibraryStore(context: Context) {
         commit(state.copy(equalizerConfig = config))
     }
 
+    @Synchronized
+    fun setHomePersonalization(config: HomePersonalizationConfig) {
+        commit(state.copy(homePersonalization = config))
+    }
+
     private fun commit(next: PersistedLibraryState) {
         val pinnedIds = buildSet {
             addAll(next.likedIds)
@@ -261,6 +300,7 @@ class LibraryStore(context: Context) {
         _crossfadeSeconds.value = normalized.crossfadeSeconds
         _cacheSizeMb.value = normalized.cacheSizeMb
         _equalizerConfig.value = normalized.equalizerConfig
+        _homePersonalization.value = normalized.homePersonalization
         _likedIdSet.value = normalized.likedIds.toSet()
     }
 

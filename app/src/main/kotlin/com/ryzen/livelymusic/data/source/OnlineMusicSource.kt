@@ -5,6 +5,7 @@
 package com.ryzen.livelymusic.data.source
 
 import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
 import com.ryzen.livelymusic.data.model.ResolvedAudio
 import com.ryzen.livelymusic.data.model.Track
@@ -96,24 +97,31 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun loadDiscoverSections(): List<HomeSection> = coroutineScope {
+    suspend fun loadDiscoverSections(
+        topArtists: List<String> = emptyList(),
+        personalization: HomePersonalizationConfig = HomePersonalizationConfig(),
+    ): List<HomeSection> = coroutineScope {
+        val personalizedDeferred = async(Dispatchers.IO) {
+            if (!personalization.enabled || topArtists.isEmpty()) return@async emptyList()
+            hqCatalog.searchManySaavnQueries(topArtists.take(3), perQuery = 8)
+        }
+        val haryanviDeferred = async(Dispatchers.IO) {
+            if (!personalization.showHaryanviCatalog) return@async emptyList()
+            hqCatalog.loadHaryanviCatalog()
+        }
+        val punjabiDeferred = async(Dispatchers.IO) {
+            if (!personalization.showPunjabiCatalog) return@async emptyList()
+            hqCatalog.loadPunjabiCatalog()
+        }
         val studio320Deferred = async(Dispatchers.IO) {
-            runCatching { hqCatalog.searchSaavnTracks("trending hits 2026", limit = 14) }
-                .getOrDefault(emptyList())
+            if (!personalization.showGlobalHits) return@async emptyList()
+            hqCatalog.searchManySaavnQueries(
+                listOf("trending hits 2026", "english pop hits", "bollywood top 50"),
+                perQuery = 8,
+            )
         }
-        val trendingDeferred = async(Dispatchers.IO) {
-            runCatching {
-                val extractor = ServiceList.YouTube.kioskList.defaultKioskExtractor
-                val info = KioskInfo.getInfo(extractor)
-                info.relatedItems.mapNotNull { it.toTrackOrNull() }.take(16)
-            }.getOrDefault(emptyList())
-        }
-        val hitsDeferred = async(Dispatchers.IO) {
-            runCatching { hqCatalog.searchSaavnTracks("english pop hits", limit = 12) }
-                .getOrDefault(emptyList())
-        }
-        val chillDeferred = async(Dispatchers.IO) {
-            runCatching { searchYouTubeOnly("lofi chill beats mix", songsOnly = false).take(12) }
+        val chill320Deferred = async(Dispatchers.IO) {
+            runCatching { hqCatalog.searchSaavnTracks("lofi chill vibes", limit = 12) }
                 .getOrDefault(emptyList())
         }
         val electronicDeferred = async(Dispatchers.IO) {
@@ -122,46 +130,58 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
         }
 
         buildList {
+            val picked = personalizedDeferred.await()
+            if (picked.isNotEmpty()) {
+                val leadArtist = topArtists.firstOrNull().orEmpty()
+                add(
+                    HomeSection(
+                        id = "personalized_mix",
+                        title = if (leadArtist.isNotBlank()) "Inspired by $leadArtist" else "Made for Your Playback",
+                        subtitle = "Personalized 320 kbps mix from what you play",
+                        tracks = picked,
+                    ),
+                )
+            }
+            val haryanvi = haryanviDeferred.await()
+            if (haryanvi.isNotEmpty()) {
+                add(
+                    HomeSection(
+                        id = "haryanvi_320",
+                        title = "Haryanvi 320 kbps Non-Stop",
+                        subtitle = "Masoom Sharma, Dhanda Nyoliwala, Khasa Aala Chahar & more",
+                        tracks = haryanvi,
+                    ),
+                )
+            }
+            val punjabi = punjabiDeferred.await()
+            if (punjabi.isNotEmpty()) {
+                add(
+                    HomeSection(
+                        id = "punjabi_320",
+                        title = "Punjabi 320 kbps Crown",
+                        subtitle = "Karan Aujla, Diljit, Sidhu Moose Wala, Shubh & AP Dhillon",
+                        tracks = punjabi,
+                    ),
+                )
+            }
             val studio = studio320Deferred.await()
             if (studio.isNotEmpty()) {
                 add(
                     HomeSection(
                         id = "studio_320",
-                        title = "320 kbps Studio Hits",
-                        subtitle = "High-bitrate AAC streams",
+                        title = "Global & Bollywood 320 kbps",
+                        subtitle = "High-bitrate studio streams",
                         tracks = studio,
                     ),
                 )
             }
-            val hits = hitsDeferred.await()
-            if (hits.isNotEmpty()) {
-                add(
-                    HomeSection(
-                        id = "global_320",
-                        title = "Fresh Global Pop",
-                        subtitle = "320 kbps multi-source catalog",
-                        tracks = hits,
-                    ),
-                )
-            }
-            val trending = trendingDeferred.await()
-            if (trending.isNotEmpty()) {
-                add(
-                    HomeSection(
-                        id = "trending_now",
-                        title = "Trending Waves",
-                        subtitle = "Popular streams right now",
-                        tracks = trending,
-                    ),
-                )
-            }
-            val chill = chillDeferred.await()
+            val chill = chill320Deferred.await()
             if (chill.isNotEmpty()) {
                 add(
                     HomeSection(
                         id = "chill_focus",
-                        title = "Midnight Glass & Focus",
-                        subtitle = "Ambient, lo-fi and study sessions",
+                        title = "Midnight Lo-Fi & Chill",
+                        subtitle = "Smooth late-night 320k sessions",
                         tracks = chill,
                     ),
                 )
@@ -171,7 +191,7 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 add(
                     HomeSection(
                         id = "night_drive",
-                        title = "Independent 320k Electronic",
+                        title = "Electronic 320 kbps",
                         subtitle = "Audius high-bitrate mixes",
                         tracks = synth,
                     ),

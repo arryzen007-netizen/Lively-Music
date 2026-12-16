@@ -222,21 +222,25 @@ fun NowPlayingOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "LIVELY MUSIC",
+                        text = "APP CREATED BY RYZEN",
                         color = LivelyPalette.EmeraldGlow,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
                     )
                     Text(
                         text = buildString {
-                            append("App created by ryzen")
                             if (playerState.streamBitrateKbps > 0) {
-                                append(" • ${playerState.streamBitrateKbps} kbps")
+                                append("${playerState.streamBitrateKbps} kbps")
+                            } else {
+                                append(audioQuality.shortBadge)
+                            }
+                            if (playerState.isCachedOrOffline || isDownloaded) {
+                                append(" • OFFLINE")
                             }
                         },
                         color = LivelyPalette.TextSecondary,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                     )
                 }
                 IconButton(onClick = onOpenEqualizer) {

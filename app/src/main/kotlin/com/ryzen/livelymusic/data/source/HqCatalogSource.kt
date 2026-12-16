@@ -9,12 +9,14 @@ import com.ryzen.livelymusic.data.model.ResolvedAudio
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,23 +28,58 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
- * Multi-source 320 kbps catalog resolver (AAC 320 kbps + Audius 320 kbps MP3 mirrors).
+ * Multi-source 320 kbps catalog resolver (AAC 320 kbps + Audius 320 kbps MP3 mirrors),
+ * including vast Haryanvi & Punjabi catalogs and smart cross-matching for YouTube/Spotify tracks.
  */
 class HqCatalogSource(private val httpClient: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
-
-    // Caches resolved bitrate-tiered stream lists by track ID for instant playback & download
     private val streamCache = ConcurrentHashMap<String, List<Pair<Int, String>>>()
 
     suspend fun searchSaavnTracks(query: String, limit: Int = 15): List<Track> = withContext(Dispatchers.IO) {
         val clean = query.trim()
         if (clean.isEmpty()) return@withContext emptyList()
 
-        // Try Vercel mirror first (fast + clean primaryArtists), then Sumit mirror
         val primary = runCatching { fetchSaavnVercel(clean, limit) }.getOrDefault(emptyList())
         if (primary.isNotEmpty()) return@withContext primary
         runCatching { fetchSaavnSumit(clean, limit) }.getOrDefault(emptyList())
     }
+
+    suspend fun searchManySaavnQueries(queries: List<String>, perQuery: Int = 7): List<Track> = coroutineScope {
+        val batches = queries.map { q ->
+            async(Dispatchers.IO) {
+                runCatching { searchSaavnTracks(q, limit = perQuery) }.getOrDefault(emptyList())
+            }
+        }.awaitAll()
+        batches.flatten().distinctBy { it.id }
+    }
+
+    suspend fun loadHaryanviCatalog(): List<Track> = searchManySaavnQueries(
+        queries = listOf(
+            "Masoom Sharma Haryanvi",
+            "Dhanda Nyoliwala",
+            "Khasa Aala Chahar",
+            "Sumit Goswami",
+            "Raju Punjabi Haryanvi",
+            "Pranjal Dahiya Haryanvi",
+            "MC Square Haryanvi",
+            "Latest Haryanvi Hits 2026",
+        ),
+        perQuery = 6,
+    )
+
+    suspend fun loadPunjabiCatalog(): List<Track> = searchManySaavnQueries(
+        queries = listOf(
+            "Karan Aujla Punjabi",
+            "Diljit Dosanjh",
+            "Sidhu Moose Wala",
+            "Shubh Punjabi",
+            "AP Dhillon",
+            "Arjan Dhillon",
+            "Guru Randhawa",
+            "Latest Punjabi Hits 2026",
+        ),
+        perQuery = 6,
+    )
 
     suspend fun searchAudiusTracks(query: String, limit: Int = 8): List<Track> = withContext(Dispatchers.IO) {
         val clean = query.trim()
@@ -106,7 +143,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             if (!cached.isNullOrEmpty()) {
                 return@withContext rankStreamsByQuality(cached, quality)
             }
-            val refreshed = searchSaavnTracks("${track.title} ${track.artist}", limit = 5)
+            val refreshed = searchSaavnTracks("${track.title} ${track.artist}", limit = 6)
             val exact = refreshed.firstOrNull { it.id == track.id } ?: refreshed.firstOrNull()
             val streams = exact?.let { streamCache[it.id] }
             if (!streams.isNullOrEmpty()) {
@@ -114,43 +151,79 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             }
         }
 
-        // Cross-match non-HQ tracks (e.g. from YouTube or Spotify Import) to get real 320 kbps AAC
+        // Cross-match non-HQ tracks (Spotify import or YouTube videos whose title often contains "Artist - Song")
         val cleanTitle = cleanQueryPart(track.title)
         val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
-        val matches = searchSaavnTracks("$cleanTitle $cleanArtist".trim(), limit = 5)
-        val best = findConfidentMatch(cleanTitle, cleanArtist, track.durationMs, matches)
-        if (best != null) {
-            val tiers = streamCache[best.id]
-            if (!tiers.isNullOrEmpty()) {
+
+        // Pass 1: cleanTitle + cleanArtist
+        val pass1 = searchSaavnTracks("$cleanTitle $cleanArtist".trim(), limit = 6)
+        findConfidentMatch(track.title, cleanArtist, track.durationMs, pass1)?.let { best ->
+            streamCache[best.id]?.let { tiers ->
                 return@withContext rankStreamsByQuality(tiers, quality)
             }
+        }
+
+        // Pass 2: cleanTitle alone (handles YouTube channel names like "T-Series" or "White Hill Music")
+        if (cleanTitle.length >= 3) {
+            val pass2 = searchSaavnTracks(cleanTitle, limit = 6)
+            findConfidentMatch(track.title, cleanArtist, track.durationMs, pass2)?.let { best ->
+                streamCache[best.id]?.let { tiers ->
+                    return@withContext rankStreamsByQuality(tiers, quality)
+                }
+            }
+        }
+
+        // Pass 3: Audius 320k fallback check for remixes / electronic / indie
+        val audiusMatches = searchAudiusTracks(cleanTitle, limit = 4)
+        val audiusBest = findConfidentMatch(track.title, cleanArtist, track.durationMs, audiusMatches)
+        if (audiusBest != null && audiusBest.streamPageUrl.startsWith("audius://")) {
+            val id = audiusBest.streamPageUrl.removePrefix("audius://")
+            return@withContext listOf(
+                ResolvedAudio(
+                    streamUrl = "https://discoveryprovider.audius.co/v1/tracks/$id/stream?app_name=LivelyMusic",
+                    mimeType = "audio/mpeg",
+                    bitrateKbps = 320,
+                ),
+            )
         }
 
         emptyList()
     }
 
     private fun findConfidentMatch(
-        cleanTitle: String,
+        rawSourceTitle: String,
         cleanArtist: String,
         targetDurationMs: Long,
         candidates: List<Track>,
     ): Track? {
-        if (candidates.isEmpty() || cleanTitle.isBlank()) return null
-        val tNorm = normalizeWords(cleanTitle)
+        if (candidates.isEmpty()) return null
+        val sourceNorm = normalizeWords(cleanQueryPart(rawSourceTitle))
+        val sourceTokens = sourceNorm.split(" ").filter { it.length >= 2 }.toSet()
         val aNorm = normalizeWords(cleanArtist)
 
         return candidates.firstOrNull { cand ->
             val cTitle = normalizeWords(cleanQueryPart(cand.title))
-            val cArtist = normalizeWords(cleanQueryPart(cand.artist))
-            val titleMatch = cTitle == tNorm || cTitle.contains(tNorm) || tNorm.contains(cTitle)
+            val cTokens = cTitle.split(" ").filter { it.length >= 2 }.toSet()
+            if (cTokens.isEmpty() || sourceTokens.isEmpty()) return@firstOrNull false
+
+            val overlap = cTokens.intersect(sourceTokens).size.toFloat() / cTokens.size.coerceAtLeast(1)
+            val titleMatch = cTitle == sourceNorm ||
+                sourceNorm.contains(cTitle) ||
+                cTitle.contains(sourceNorm) ||
+                overlap >= 0.70f
             if (!titleMatch) return@firstOrNull false
 
-            val artistMatch = aNorm.isBlank() || cArtist.contains(aNorm) || aNorm.contains(cArtist) ||
-                aNorm.split(" ").any { word -> word.length >= 3 && cArtist.contains(word) }
-            val durationClose = targetDurationMs <= 0L || cand.durationMs <= 0L ||
-                abs(cand.durationMs - targetDurationMs) <= 15_000L
+            val cArtist = normalizeWords(cleanQueryPart(cand.artist))
+            val artistTokens = cArtist.split(" ").filter { it.length >= 3 }
+            val artistInSourceOrUploader = artistTokens.any { tok ->
+                sourceNorm.contains(tok) || aNorm.contains(tok)
+            } || (aNorm.isNotBlank() && cArtist.contains(aNorm))
 
-            artistMatch && durationClose
+            val durationClose = targetDurationMs <= 0L || cand.durationMs <= 0L ||
+                abs(cand.durationMs - targetDurationMs) <= 22_000L
+
+            (artistInSourceOrUploader && durationClose) ||
+                (cTitle == sourceNorm && durationClose)
         }
     }
 
@@ -275,7 +348,8 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
 
     private fun cleanQueryPart(raw: String): String =
         raw.replace(Regex("\\s*[\\[(].*?[\\])]"), "")
-            .replace(Regex("\\s*-\\s*(official|lyric|audio|topic|vevo).*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\b(official|video|music|lyrics?|audio|full|song|new|latest|hd|4k)\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*-\\s*(topic|vevo).*$", RegexOption.IGNORE_CASE), "")
             .trim()
 
     private fun normalizeWords(raw: String): String =

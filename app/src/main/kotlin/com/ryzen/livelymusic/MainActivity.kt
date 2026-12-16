@@ -104,11 +104,14 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
     val crossfadeSeconds by viewModel.libraryStore.crossfadeSeconds.collectAsState()
     val cacheSizeMb by viewModel.libraryStore.cacheSizeMb.collectAsState()
     val cacheUsedBytes by viewModel.audioCacheManager.usedBytes.collectAsState()
-    val eqUiState by viewModel.audioEffectsManager.uiState.collectAsState()
+    val equalizerState by viewModel.audioEffectsManager.uiState.collectAsState()
+    val homePersonalization by viewModel.libraryStore.homePersonalization.collectAsState()
+    val eqUiState = equalizerState
     val downloadProgress by viewModel.downloadManager.activeProgress.collectAsState()
     val downloadStatusMsg by viewModel.downloadManager.statusMessage.collectAsState()
 
     var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
+    var libraryInitialTab by remember { mutableStateOf(0) }
     var showFullPlayer by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
     var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
@@ -229,6 +232,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         downloadProgress = downloadProgress,
                         currentTrackId = playerState.currentTrack?.id,
                         isPlaying = playerState.isPlaying,
+                        initialTab = libraryInitialTab,
                         bottomOverlayPadding = bottomOverlayPadding,
                         resolvePlaylistTracks = { pl -> viewModel.libraryStore.resolveTracks(pl.trackIds) },
                         onRefreshLocal = viewModel::refreshLocalAudio,
@@ -255,16 +259,29 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         crossfadeSeconds = crossfadeSeconds,
                         cacheSizeMb = cacheSizeMb,
                         cacheUsedBytes = cacheUsedBytes,
-                        eqConfig = eqUiState.config,
+                        eqState = eqUiState,
+                        homePersonalization = homePersonalization,
+                        offlineCount = downloadedTracks.size,
+                        offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
                         bottomOverlayPadding = bottomOverlayPadding,
                         onSelectThemePreset = viewModel.libraryStore::setThemePreset,
                         onSelectGlassIntensity = viewModel.libraryStore::setGlassIntensity,
                         onToggleDynamicGlow = viewModel.libraryStore::setDynamicArtworkGlow,
                         onSelectAudioQuality = viewModel.libraryStore::setAudioQuality,
                         onSelectCrossfadeSeconds = viewModel.libraryStore::setCrossfadeSeconds,
-                        onOpenEqualizer = { showEqualizer = true },
+                        onToggleEqEnabled = viewModel.audioEffectsManager::setEnabled,
+                        onSelectEqPreset = viewModel.audioEffectsManager::selectPreset,
+                        onChangeEqBandDb = viewModel.audioEffectsManager::setBandLevelDb,
+                        onChangeBassBoost = viewModel.audioEffectsManager::setBassBoost,
+                        onChangeVirtualizer = viewModel.audioEffectsManager::setVirtualizer,
                         onSelectCacheLimitMb = viewModel::setCacheLimitMb,
                         onClearCache = viewModel::clearAudioCache,
+                        onUpdateHomePersonalization = viewModel::updateHomePersonalization,
+                        onResetPlaybackStats = viewModel::resetPersonalizationHistory,
+                        onOpenOfflineLibrary = {
+                            libraryInitialTab = 2
+                            currentDestination = AppDestination.LIBRARY
+                        },
                     )
                 }
             }
