@@ -1,45 +1,22 @@
 # Lively Music
 
-> **Apple iOS Liquid Glass Audio Experience for Android**  
-> Created and owned by **ryzen** — **Copyright © 2026 ryzen. All rights reserved.**
+> **App created by ryzen**
 
-> **IMPORTANT INSTALL NOTE (`v1.2.0`):**  
-> Before installing **`Lively-Music-v1.2.0.apk`**, please **uninstall any older version** (`v1.0.0` / `v1.1.0` or earlier test builds) on your Android device first to prevent upgrade or signature conflicts.
-
----
-
-## Features (`v1.2.0`)
-
-- **Apple iOS Liquid Glass UI** — Multi-layered high-blur frosted glass surfaces with curved specular top rim highlights, spring bounce + haptic feedback, swipe-down Now Playing sheet, swipe-up Mini Player, sliding liquid tab pill indicator, and live animated spectrum bars.
-- **6 Switchable Liquid Glass Themes** — `Liquid Emerald`, `iOS Frost Blue`, `Apple Crimson`, `Liquid Sunset`, `Electric Violet`, and `Obsidian Silver`, plus 3 frost depths and dynamic cover-art refraction.
-- **In-App Offline Downloads** — One-tap download button on songs, Mini Player, Now Playing, and **Download All** inside playlists & Liked Songs, saved cleanly into **Library → Offline**.
-- **Hardware Studio Equalizer** — Multi-band `android.media.audiofx.Equalizer` with presets (`Flat`, `Bass Boost`, `Apple Pop`, `Electronic`, `Rock`, `Vocal Clarity`, `Late Night`), **Bass Boost**, and **Spatial Audio Virtualizer**.
-- **Smooth Overlap Crossfade** — Configurable `2s`–`10s` dual-deck audio crossfade with automatic pre-fetching.
-- **Music Stream Caching (`SimpleCache`)** — Persistent LRU disk cache (`256 MB` – `2 GB`) for instant replay and zero redundant data usage, with live storage usage and one-tap clear.
-- **Consistent Bitrate Quality Lock** — Disables mid-song ABR downgrades so streams lock consistently to your chosen tier (`320 kbps Ultra`, `256 kbps High`, `128 kbps Standard`, or `64 kbps Saver`).
-- **Spotify Playlist, Album & Track Import** — Paste any public `open.spotify.com` / `spotify.link` / `spotify:` URL in **Library → Playlists → Import Spotify** (no login or API key needed).
-- **Synchronized Lyrics & Local Device Audio** — Time-synced `.lrc` lyrics via LRCLib with tap-to-seek, plus `MP3` / `FLAC` / `M4A` / `OGG` playback via `MediaStore`.
+> **⚠️ IMPORTANT INSTALL NOTE (`v1.3.0`):**  
+> Before installing **`Lively-Music-v1.3.0.apk`**, please **uninstall any older version** (`v1.0.0` / `v1.1.0` / `v1.2.0`) from your phone first to avoid upgrade or signature conflicts.
 
 ---
 
-## Project Structure
+## Features (`v1.3.0`)
 
-- `app/src/main/kotlin/com/ryzen/livelymusic/ui/` — Apple Liquid Glass theme engine, Home, Search, Library (`Offline`, `Playlists`, `Device`), Settings, Equalizer dialog, and Now Playing player
-- `app/src/main/kotlin/com/ryzen/livelymusic/playback/` — Media3 `MediaSessionService` (`SimpleCache` + Dual-Deck Crossfade), `AudioEffectsManager`, `TrackDownloadManager`, and `PlaybackController`
-- `app/src/main/kotlin/com/ryzen/livelymusic/data/` — Consistent-bitrate `OnlineMusicSource`, `SpotifyImportRepository`, `LyricsRepository`, `LocalAudioRepository`, and `LibraryStore`
-
----
-
-## Building from Source
-
-```bash
-./gradlew :app:assembleDebug
-```
-
-Requires Android SDK Platform `37` (`compileSdk = 37`, `minSdk = 26`) and JDK `17`.
+- **Interactive Apple iOS Liquid Glass UI** — High-blur frosted surfaces with specular rim highlights, spring bounce & haptic feedback, swipeable Home featured carousel, double-tap cover art to Like, swipe left/right on cover art or Mini Player to skip tracks, swipe-up Mini Player, swipe-down Now Playing, sliding liquid tab indicator pill, and animated spectrum bars.
+- **6 Liquid Glass Themes** — `Liquid Emerald`, `iOS Frost Blue`, `Apple Crimson`, `Liquid Sunset`, `Electric Violet`, and `Obsidian Silver`, plus 3 frost depths and dynamic cover-art refraction.
+- **App-Only Offline Downloads** — Download songs and playlists directly inside Lively Music's private app storage (`Library → Offline`) via chunked Media3 `CacheDataSource` with multi-stream fallback.
+- **Hardware Studio Equalizer** — Multi-band `Equalizer`, **Bass Boost**, and **Spatial Audio**.
+- **Dual-Deck Crossfade & Music Cache** — `2s`–`10s` smooth crossfade transitions + persistent `SimpleCache` (`256 MB`–`2 GB`) with consistent bitrate tier locking (`320 kbps Ultra`, `256 kbps High`, `128 kbps Standard`, `64 kbps Saver`).
+- **Multi-Source 320 kbps Streaming Engine** — Streams **real `320 kbps` AAC (`_320.mp4`)** and **Audius `320 kbps` MP3** catalogs directly, and auto-matches tracks to `320 kbps` streams with YouTube/Piped fallback.
+- **Spotify Playlist, Album & Track Import** — Import any public Spotify link in **Library → Playlists → Import Spotify** or directly from the Home quick bar.
 
 ---
 
-## License & Ownership
-
-**Copyright © 2026 ryzen. All rights reserved.**
+**App created by ryzen.**

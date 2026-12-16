@@ -66,7 +66,7 @@ class LivelyMusicApp : Application() {
         localAudioRepository = LocalAudioRepository(this)
         audioCacheManager = AudioCacheManager(this, libraryStore.cacheSizeMb.value)
         audioEffectsManager = AudioEffectsManager(libraryStore)
-        downloadManager = TrackDownloadManager(this, httpClient, onlineSource, libraryStore)
+        downloadManager = TrackDownloadManager(this, audioCacheManager, onlineSource, libraryStore)
         playbackController = PlaybackController(
             context = this,
             onlineSource = onlineSource,

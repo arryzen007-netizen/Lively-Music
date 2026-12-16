@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -472,7 +471,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Exclusive Ownership Card
+            // 5. Minimal App Brand Card (App created by ryzen only — no extra user/package clutter)
             item {
                 LivelyGlassBox(
                     modifier = Modifier.fillMaxWidth(),
@@ -482,7 +481,7 @@ fun SettingsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(20.dp),
+                            .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Image(
@@ -490,7 +489,7 @@ fun SettingsScreen(
                             contentDescription = stringResource(id = R.string.app_name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(76.dp)
+                                .size(72.dp)
                                 .clip(RoundedCornerShape(22.dp)),
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -500,39 +499,18 @@ fun SettingsScreen(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Version ${BuildConfig.VERSION_NAME} • com.ryzen.livelymusic",
+                            text = stringResource(id = R.string.app_created_by),
+                            color = LivelyPalette.EmeraldGlow,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME}",
                             color = LivelyPalette.TextSecondary,
                             fontSize = 12.sp,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(LivelyPalette.EmeraldGlow.copy(alpha = 0.16f))
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Rounded.VerifiedUser,
-                                contentDescription = null,
-                                tint = LivelyPalette.EmeraldGlow,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Created & Owned by ${stringResource(id = R.string.author_name)}",
-                                color = LivelyPalette.EmeraldGlow,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(id = R.string.copyright_notice),
-                            color = LivelyPalette.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }

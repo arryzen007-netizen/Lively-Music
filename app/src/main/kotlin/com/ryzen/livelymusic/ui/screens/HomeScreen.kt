@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2026 ryzen. All rights reserved.
- * Lively Music — Independent Audio Experience by ryzen.
+ * App created by ryzen.
  */
 package com.ryzen.livelymusic.ui.screens
 
@@ -20,12 +20,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,9 +79,14 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onQuickMoodQuery: (String) -> Unit,
     onOpenEqualizer: () -> Unit,
+    onOpenSpotifyImport: () -> Unit,
 ) {
-    val featuredTrack = recentTracks.firstOrNull()
-        ?: homeState.sections.firstOrNull()?.tracks?.firstOrNull()
+    val heroTracks = buildList {
+        addAll(recentTracks.take(2))
+        homeState.sections.firstOrNull()?.tracks?.forEach { t ->
+            if (none { it.id == t.id } && size < 5) add(t)
+        }
+    }
 
     val quickMoods = listOf(
         "Top Hits 2026",
@@ -89,7 +99,7 @@ fun HomeScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         LivelyGlassTopBar(
-            subtitle = "iOS Liquid Glass • ${audioQuality.shortBadge} Locked",
+            subtitle = "${audioQuality.shortBadge} Consistent",
             trailingContent = {
                 Row {
                     IconButton(onClick = onOpenEqualizer) {
@@ -120,12 +130,70 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "quick_moods") {
+            // Interactive action + mood bar
+            item(key = "quick_actions") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        LivelyGlassBox(
+                            shape = RoundedCornerShape(999.dp),
+                            accentTint = LivelyPalette.EmeraldGlow,
+                            modifier = Modifier.appleBounceClick(onClick = onOpenSpotifyImport),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    tint = LivelyPalette.EmeraldGlow,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = "Import Spotify",
+                                    color = LivelyPalette.EmeraldGlow,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                    if (heroTracks.isNotEmpty()) {
+                        item {
+                            LivelyGlassBox(
+                                shape = RoundedCornerShape(999.dp),
+                                accentTint = LivelyPalette.CyanPrism,
+                                modifier = Modifier.appleBounceClick {
+                                    val pool = homeState.sections.flatMap { it.tracks }.ifEmpty { heroTracks }.shuffled()
+                                    pool.firstOrNull()?.let { onPlayTrack(it, pool) }
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Shuffle,
+                                        contentDescription = null,
+                                        tint = LivelyPalette.CyanPrism,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "Shuffle Mix",
+                                        color = LivelyPalette.CyanPrism,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     items(quickMoods) { mood ->
                         LivelyGlassBox(
                             shape = RoundedCornerShape(999.dp),
-                            accentTint = LivelyPalette.CyanPrism,
+                            accentTint = LivelyPalette.VioletAura,
                             modifier = Modifier.appleBounceClick { onQuickMoodQuery(mood) },
                         ) {
                             Text(
@@ -140,20 +208,49 @@ fun HomeScreen(
                 }
             }
 
-            if (featuredTrack != null) {
-                item(key = "hero") {
-                    val heroQueue = recentTracks.ifEmpty {
-                        homeState.sections.firstOrNull()?.tracks ?: listOf(featuredTrack)
+            // Swipeable Interactive Featured Carousel
+            if (heroTracks.isNotEmpty()) {
+                item(key = "hero_pager") {
+                    val pagerState = rememberPagerState(pageCount = { heroTracks.size })
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HorizontalPager(
+                            state = pagerState,
+                            pageSpacing = 12.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            val track = heroTracks[page]
+                            val heroQueue = homeState.sections.firstOrNull()?.tracks ?: heroTracks
+                            HeroGlassCard(
+                                track = track,
+                                isResume = page == 0 && recentTracks.isNotEmpty(),
+                                isDownloaded = track.id in downloadedIdSet,
+                                downloadProgress = downloadProgress[track.id],
+                                onPlay = { onPlayTrack(track, heroQueue) },
+                                onDownload = { onDownloadTrack(track) },
+                                onOpenSearch = onOpenSearch,
+                            )
+                        }
+                        if (heroTracks.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                repeat(heroTracks.size) { idx ->
+                                    val active = idx == pagerState.currentPage
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 3.dp)
+                                            .width(if (active) 18.dp else 6.dp)
+                                            .height(6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (active) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.28f),
+                                            ),
+                                    )
+                                }
+                            }
+                        }
                     }
-                    HeroGlassCard(
-                        track = featuredTrack,
-                        isResume = recentTracks.isNotEmpty(),
-                        isDownloaded = featuredTrack.id in downloadedIdSet,
-                        downloadProgress = downloadProgress[featuredTrack.id],
-                        onPlay = { onPlayTrack(featuredTrack, heroQueue) },
-                        onDownload = { onDownloadTrack(featuredTrack) },
-                        onOpenSearch = onOpenSearch,
-                    )
                 }
             }
 
@@ -203,7 +300,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
-                                text = "Tuning Lively Music live streams…",
+                                text = "Loading tracks…",
                                 color = LivelyPalette.TextSecondary,
                                 fontSize = 14.sp,
                             )
@@ -231,7 +328,7 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             LivelyGlassSurfaceButton(onClick = onRefresh) {
                                 Text(
-                                    text = "Retry Feed",
+                                    text = "Retry",
                                     color = LivelyPalette.EmeraldGlow,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
@@ -337,7 +434,7 @@ private fun HeroGlassCard(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (isResume) "CONTINUE LISTENING" else "FEATURED IN LIVELY MUSIC",
+                            text = if (isResume) "CONTINUE" else "FEATURED",
                             color = LivelyPalette.EmeraldGlow,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

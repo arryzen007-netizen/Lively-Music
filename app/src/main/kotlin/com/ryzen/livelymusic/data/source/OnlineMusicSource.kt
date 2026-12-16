@@ -32,16 +32,43 @@ import kotlin.math.abs
 
 class OnlineMusicSource(private val httpClient: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
+    private val hqCatalog = HqCatalogSource(httpClient)
 
     private val pipedInstances = listOf(
         "https://pipedapi.kavin.rocks",
         "https://pipedapi.tokhmi.xyz",
     )
 
-    suspend fun searchTracks(query: String, songsOnly: Boolean = true): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun searchTracks(query: String, songsOnly: Boolean = true): List<Track> = coroutineScope {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@withContext emptyList()
+        if (trimmed.isEmpty()) return@coroutineScope emptyList()
 
+        val hqDeferred = async(Dispatchers.IO) {
+            if (songsOnly) hqCatalog.searchSaavnTracks(trimmed, limit = 12) else emptyList()
+        }
+        val audiusDeferred = async(Dispatchers.IO) {
+            if (songsOnly) hqCatalog.searchAudiusTracks(trimmed, limit = 6) else emptyList()
+        }
+        val ytDeferred = async(Dispatchers.IO) {
+            searchYouTubeOnly(trimmed, songsOnly)
+        }
+
+        val hq = hqDeferred.await()
+        val yt = ytDeferred.await()
+        val audius = audiusDeferred.await()
+
+        val seenKeys = mutableSetOf<String>()
+        buildList {
+            (hq + yt + audius).forEach { track ->
+                val dedupeKey = "${track.title.lowercase().take(28)}|${track.artist.lowercase().take(16)}"
+                if (seenKeys.add(dedupeKey) || track.id.startsWith("hq:")) {
+                    add(track)
+                }
+            }
+        }
+    }
+
+    private fun searchYouTubeOnly(trimmed: String, songsOnly: Boolean): List<Track> {
         val filter = if (songsOnly) {
             listOf(YoutubeSearchQueryHandlerFactory.MUSIC_SONGS)
         } else {
@@ -54,10 +81,9 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
             info.relatedItems.filterIsInstance<StreamInfoItem>().mapNotNull { it.toTrackOrNull() }
         }.getOrElse { emptyList() }
 
-        if (items.isNotEmpty() || !songsOnly) return@withContext items
+        if (items.isNotEmpty() || !songsOnly) return items
 
-        // Fallback to general search if strict MUSIC_SONGS filter returns nothing
-        runCatching {
+        return runCatching {
             val qh = ServiceList.YouTube.searchQHFactory.fromQuery(
                 trimmed,
                 listOf(YoutubeSearchQueryHandlerFactory.ALL),
@@ -71,34 +97,49 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
     }
 
     suspend fun loadDiscoverSections(): List<HomeSection> = coroutineScope {
+        val studio320Deferred = async(Dispatchers.IO) {
+            runCatching { hqCatalog.searchSaavnTracks("trending hits 2026", limit = 14) }
+                .getOrDefault(emptyList())
+        }
         val trendingDeferred = async(Dispatchers.IO) {
             runCatching {
                 val extractor = ServiceList.YouTube.kioskList.defaultKioskExtractor
                 val info = KioskInfo.getInfo(extractor)
-                info.relatedItems.mapNotNull { it.toTrackOrNull() }.take(18)
+                info.relatedItems.mapNotNull { it.toTrackOrNull() }.take(16)
             }.getOrDefault(emptyList())
         }
         val hitsDeferred = async(Dispatchers.IO) {
-            runCatching { searchTracks("top global hits audio", songsOnly = true).take(14) }
+            runCatching { hqCatalog.searchSaavnTracks("english pop hits", limit = 12) }
                 .getOrDefault(emptyList())
         }
         val chillDeferred = async(Dispatchers.IO) {
-            runCatching { searchTracks("lofi chill beats mix", songsOnly = false).take(12) }
+            runCatching { searchYouTubeOnly("lofi chill beats mix", songsOnly = false).take(12) }
                 .getOrDefault(emptyList())
         }
-        val phonkDeferred = async(Dispatchers.IO) {
-            runCatching { searchTracks("night drive synthwave electronic", songsOnly = true).take(12) }
+        val electronicDeferred = async(Dispatchers.IO) {
+            runCatching { hqCatalog.searchAudiusTracks("synthwave electronic", limit = 12) }
                 .getOrDefault(emptyList())
         }
 
         buildList {
+            val studio = studio320Deferred.await()
+            if (studio.isNotEmpty()) {
+                add(
+                    HomeSection(
+                        id = "studio_320",
+                        title = "320 kbps Studio Hits",
+                        subtitle = "High-bitrate AAC streams",
+                        tracks = studio,
+                    ),
+                )
+            }
             val hits = hitsDeferred.await()
             if (hits.isNotEmpty()) {
                 add(
                     HomeSection(
-                        id = "top_hits",
-                        title = "Fresh Global Hits",
-                        subtitle = "Picked live for Lively Music",
+                        id = "global_320",
+                        title = "Fresh Global Pop",
+                        subtitle = "320 kbps multi-source catalog",
                         tracks = hits,
                     ),
                 )
@@ -125,13 +166,13 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                     ),
                 )
             }
-            val synth = phonkDeferred.await()
+            val synth = electronicDeferred.await()
             if (synth.isNotEmpty()) {
                 add(
                     HomeSection(
                         id = "night_drive",
-                        title = "Neon Drive",
-                        subtitle = "Electronic, synth & high-energy",
+                        title = "Independent 320k Electronic",
+                        subtitle = "Audius high-bitrate mixes",
                         tracks = synth,
                     ),
                 )
@@ -142,57 +183,96 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
     suspend fun resolveAudioStream(
         track: Track,
         quality: AudioQualityPref,
-    ): ResolvedAudio = withContext(Dispatchers.IO) {
-        val extractorResult = runCatching {
-            val info = StreamInfo.getInfo(ServiceList.YouTube, track.streamPageUrl)
-            val usableStreams = info.audioStreams
-                .filter { it.isUrl && !it.content.isNullOrBlank() }
-                .filter { stream ->
-                    val fmt = stream.format
-                    fmt == MediaFormat.M4A || fmt == MediaFormat.WEBMA || fmt == MediaFormat.WEBMA_OPUS || fmt == MediaFormat.MP3
-                }
-                .ifEmpty { info.audioStreams.filter { it.isUrl && !it.content.isNullOrBlank() } }
+    ): ResolvedAudio = resolveCandidateStreams(track, quality).firstOrNull()
+        ?: error("Unable to resolve stream for ${track.title}")
 
-            val picked = selectStreamByQuality(usableStreams, quality)
-                ?: error("No playable audio stream available")
+    suspend fun resolveCandidateStreams(
+        track: Track,
+        quality: AudioQualityPref,
+    ): List<ResolvedAudio> = withContext(Dispatchers.IO) {
+        val candidates = mutableListOf<ResolvedAudio>()
+        var lastError: Throwable? = null
 
-            val related = info.relatedItems
-                .filterIsInstance<StreamInfoItem>()
-                .mapNotNull { it.toTrackOrNull() }
-                .take(15)
+        // 1. Resolve from 320 kbps HQ catalog (direct or auto cross-matched by title + artist)
+        val shouldCheckHq = track.id.startsWith("hq:") ||
+            track.streamPageUrl.startsWith("audius://") ||
+            quality == AudioQualityPref.HIGH ||
+            quality == AudioQualityPref.HIGH_256
 
-            val bitrate = picked.averageBitrate.coerceAtLeast(picked.bitrate / 1000)
+        if (shouldCheckHq) {
+            runCatching { hqCatalog.resolveStreamsForTrack(track, quality) }
+                .onSuccess { hqList -> candidates.addAll(hqList) }
+                .onFailure { lastError = it }
+        }
 
-            // If 320k/256k tier is requested and primary source only yielded < 128 kbps, also probe Piped
-            if ((quality == AudioQualityPref.HIGH || quality == AudioQualityPref.HIGH_256) && bitrate in 1..127) {
-                val videoId = extractYouTubeId(track.streamPageUrl) ?: track.id.removePrefix("yt:")
-                val betterPiped = pipedInstances.firstNotNullOfOrNull { inst ->
-                    runCatching { fetchFromPiped(inst, videoId, quality) }.getOrNull()
-                }
-                if (betterPiped != null && betterPiped.bitrateKbps > bitrate) {
-                    return@withContext betterPiped.copy(relatedTracks = related)
-                }
+        // 2. If native HTTP(S) YouTube URL exists, extract YouTube / Piped fallbacks too
+        val youtubeUrl = track.streamPageUrl.takeIf { it.startsWith("http") }
+            ?: if (candidates.isEmpty()) {
+                // Cross-fallback: find YouTube stream by title+artist if HQ source missed
+                searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
+                    .firstOrNull()?.streamPageUrl
+            } else {
+                null
             }
 
-            ResolvedAudio(
-                streamUrl = picked.content,
-                mimeType = picked.format?.mimeType ?: "audio/mp4",
-                bitrateKbps = bitrate,
-                relatedTracks = related,
-            )
+        if (!youtubeUrl.isNullOrBlank()) {
+            val extractorResult = runCatching {
+                val info = StreamInfo.getInfo(ServiceList.YouTube, youtubeUrl)
+                val usableStreams = info.audioStreams
+                    .filter { it.isUrl && !it.content.isNullOrBlank() }
+                    .filter { stream ->
+                        val fmt = stream.format
+                        fmt == MediaFormat.M4A || fmt == MediaFormat.WEBMA || fmt == MediaFormat.WEBMA_OPUS || fmt == MediaFormat.MP3
+                    }
+                    .ifEmpty { info.audioStreams.filter { it.isUrl && !it.content.isNullOrBlank() } }
+
+                val related = info.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .mapNotNull { it.toTrackOrNull() }
+                    .take(15)
+
+                val primary = selectStreamByQuality(usableStreams, quality)
+                val ordered = buildList {
+                    if (primary != null) add(primary)
+                    addAll(
+                        usableStreams
+                            .filter { it.content != primary?.content }
+                            .sortedByDescending { it.averageBitrate.coerceAtLeast(it.bitrate / 1000) },
+                    )
+                }
+
+                ordered.forEachIndexed { idx, stream ->
+                    val br = stream.averageBitrate.coerceAtLeast(stream.bitrate / 1000)
+                    candidates.add(
+                        ResolvedAudio(
+                            streamUrl = stream.content,
+                            mimeType = stream.format?.mimeType ?: "audio/mp4",
+                            bitrateKbps = br,
+                            relatedTracks = if (idx == 0) related else emptyList(),
+                        ),
+                    )
+                }
+            }
+            if (extractorResult.isFailure && lastError == null) {
+                lastError = extractorResult.exceptionOrNull()
+            }
+
+            if (candidates.none { it.bitrateKbps >= 128 }) {
+                val videoId = extractYouTubeId(youtubeUrl) ?: track.id.removePrefix("yt:")
+                for (instance in pipedInstances) {
+                    val piped = runCatching { fetchFromPiped(instance, videoId, quality) }.getOrNull()
+                    if (piped != null) {
+                        candidates.add(piped)
+                        break
+                    }
+                }
+            }
         }
 
-        if (extractorResult.isSuccess) return@withContext extractorResult.getOrThrow()
-
-        // Resilient Piped JSON fallback if primary extraction fails
-        val videoId = extractYouTubeId(track.streamPageUrl) ?: track.id.removePrefix("yt:")
-        for (instance in pipedInstances) {
-            val piped = runCatching { fetchFromPiped(instance, videoId, quality) }.getOrNull()
-            if (piped != null) return@withContext piped
+        if (candidates.isEmpty()) {
+            throw lastError ?: IllegalStateException("Unable to resolve stream for ${track.title}")
         }
-
-        throw extractorResult.exceptionOrNull()
-            ?: IllegalStateException("Unable to resolve stream for ${track.title}")
+        candidates
     }
 
     private fun selectStreamByQuality(

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copyright (c) 2026 ryzen. All rights reserved. -->
+<!-- App created by ryzen. -->
 <resources>
     <string name="app_name">Lively Music</string>
     <string name="author_name">ryzen</string>
-    <string name="copyright_notice">Copyright © 2026 ryzen. All rights reserved.</string>
-    <string name="app_tagline">Glassmorphism Audio Experience</string>
+    <string name="app_created_by">App created by ryzen</string>
+    <string name="app_tagline">Liquid Glass Audio</string>
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_library">Library</string>

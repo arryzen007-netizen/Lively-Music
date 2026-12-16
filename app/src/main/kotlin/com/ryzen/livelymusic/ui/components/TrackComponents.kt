@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -637,11 +638,13 @@ fun GlassMiniPlayer(
     downloadProgress: Float?,
     onOpenPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
     onNext: () -> Unit,
     onDownload: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = playerState.currentTrack
+    val haptic = LocalHapticFeedback.current
     AnimatedVisibility(
         visible = track != null,
         enter = fadeIn(),
@@ -659,15 +662,34 @@ fun GlassMiniPlayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .pointerInput(track.id) {
-                        var totalDrag = 0f
+                        var dragY = 0f
                         detectVerticalDragGestures(
                             onDragEnd = {
-                                if (totalDrag < -40f) onOpenPlayer()
-                                totalDrag = 0f
+                                if (dragY < -36f) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenPlayer()
+                                }
+                                dragY = 0f
                             },
-                        ) { _, dragAmount ->
-                            totalDrag += dragAmount
-                        }
+                        ) { _, dy -> dragY += dy }
+                    }
+                    .pointerInput("horiz_${track.id}") {
+                        var dragX = 0f
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                when {
+                                    dragX < -65f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onNext()
+                                    }
+                                    dragX > 65f -> {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onPrevious()
+                                    }
+                                }
+                                dragX = 0f
+                            },
+                        ) { _, dx -> dragX += dx }
                     }
                     .appleBounceClick(onClick = onOpenPlayer),
                 shape = RoundedCornerShape(26.dp),

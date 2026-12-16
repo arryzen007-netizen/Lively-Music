@@ -8,6 +8,8 @@ import com.ryzen.livelymusic.data.model.AppThemePreset
 import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.data.model.formatDurationMs
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -76,5 +78,37 @@ class SpotifyImportRepositoryTest {
         assertEquals("64.0 MB", formatBytes(64L * 1024L * 1024L))
         assertEquals(6, AppThemePreset.entries.size)
         assertEquals(320, AudioQualityPref.HIGH.targetBitrateKbps)
+    }
+
+    @Test
+    fun hqCatalogSource_parsesAndRanks320KbpsStreams() {
+        val hq = HqCatalogSource(OkHttpClient())
+        val sampleJson = """
+            {
+              "id": "pizXlfUB",
+              "name": "Blinding Lights &amp; Neon",
+              "primaryArtists": "The Weeknd",
+              "duration": "200",
+              "album": {"name": "After Hours"},
+              "image": [{"quality": "500x500", "link": "https://c.saavncdn.com/art.jpg"}],
+              "downloadUrl": [
+                {"quality": "96kbps", "link": "https://aac.saavncdn.com/test_96.mp4"},
+                {"quality": "160kbps", "link": "https://aac.saavncdn.com/test_160.mp4"},
+                {"quality": "320kbps", "link": "https://aac.saavncdn.com/test_320.mp4"}
+              ]
+            }
+        """.trimIndent()
+        val obj = Json.parseToJsonElement(sampleJson).jsonObject
+        val track = hq.parseSaavnSongObj(obj)!!
+        assertEquals("Blinding Lights & Neon", track.title)
+        assertEquals("The Weeknd", track.artist)
+        assertEquals(200_000L, track.durationMs)
+
+        val ranked320 = hq.rankStreamsByQuality(
+            listOf(96 to "url96", 160 to "url160", 320 to "url320"),
+            AudioQualityPref.HIGH,
+        )
+        assertEquals(320, ranked320.first().bitrateKbps)
+        assertEquals("url320", ranked320.first().streamUrl)
     }
 }

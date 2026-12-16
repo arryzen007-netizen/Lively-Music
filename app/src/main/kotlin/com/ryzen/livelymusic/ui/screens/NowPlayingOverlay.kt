@@ -4,11 +4,18 @@
  */
 package com.ryzen.livelymusic.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import com.ryzen.livelymusic.data.model.AudioQualityPref
 import com.ryzen.livelymusic.data.model.RepeatMode
 import com.ryzen.livelymusic.data.model.SleepTimerOption
@@ -119,6 +127,14 @@ fun NowPlayingOverlay(
     val dlProgress = downloadProgress[track.id]
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Artwork, 1 = Lyrics, 2 = Queue
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showHeartBurst by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showHeartBurst) {
+        if (showHeartBurst) {
+            delay(750L)
+            showHeartBurst = false
+        }
+    }
 
     // Apple Music style subtle scale-up while playing
     val artworkScale by animateFloatAsState(
@@ -206,25 +222,21 @@ fun NowPlayingOverlay(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "LIVELY MUSIC • RYZEN",
+                        text = "LIVELY MUSIC",
                         color = LivelyPalette.EmeraldGlow,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
                     )
                     Text(
                         text = buildString {
-                            append(audioQuality.shortBadge)
-                            append(" Lock")
+                            append("App created by ryzen")
                             if (playerState.streamBitrateKbps > 0) {
                                 append(" • ${playerState.streamBitrateKbps} kbps")
                             }
-                            if (playerState.isCachedOrOffline || isDownloaded) {
-                                append(" • OFFLINE")
-                            }
                         },
                         color = LivelyPalette.TextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                     )
                 }
                 IconButton(onClick = onOpenEqualizer) {
@@ -304,7 +316,38 @@ fun NowPlayingOverlay(
                             modifier = Modifier
                                 .fillMaxWidth(0.88f)
                                 .height(308.dp)
-                                .scale(artworkScale),
+                                .scale(artworkScale)
+                                .pointerInput("artSwipe_${track.id}") {
+                                    var dragX = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            when {
+                                                dragX < -70f -> {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onNext()
+                                                }
+                                                dragX > 70f -> {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onPrevious()
+                                                }
+                                            }
+                                            dragX = 0f
+                                        },
+                                    ) { _, dx -> dragX += dx }
+                                }
+                                .pointerInput("artTap_${track.id}") {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (!isLiked) onToggleLike(track)
+                                            showHeartBurst = true
+                                        },
+                                        onTap = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onTogglePlayPause()
+                                        },
+                                    )
+                                },
                         ) {
                             Box(
                                 modifier = Modifier
@@ -330,6 +373,19 @@ fun NowPlayingOverlay(
                                         barWidth = 3.dp,
                                         maxHeight = 16.dp,
                                         color = LivelyPalette.EmeraldGlow,
+                                    )
+                                }
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = showHeartBurst,
+                                    enter = scaleIn() + fadeIn(),
+                                    exit = scaleOut() + fadeOut(),
+                                    modifier = Modifier.align(Alignment.Center),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = null,
+                                        tint = LivelyPalette.RoseAccent,
+                                        modifier = Modifier.size(82.dp),
                                     )
                                 }
                             }

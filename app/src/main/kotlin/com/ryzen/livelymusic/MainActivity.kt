@@ -193,6 +193,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                             viewModel.submitSearch(mood)
                         },
                         onOpenEqualizer = { showEqualizer = true },
+                        onOpenSpotifyImport = { showImportSpotifyDialog = true },
                     )
 
                     AppDestination.SEARCH -> SearchScreen(
@@ -325,6 +326,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                     downloadProgress = playerState.currentTrack?.id?.let { downloadProgress[it] },
                     onOpenPlayer = { showFullPlayer = true },
                     onTogglePlayPause = viewModel.playbackController::togglePlayPause,
+                    onPrevious = viewModel.playbackController::skipPrevious,
                     onNext = viewModel.playbackController::skipNext,
                     onDownload = viewModel.downloadManager::downloadTrack,
                 )
