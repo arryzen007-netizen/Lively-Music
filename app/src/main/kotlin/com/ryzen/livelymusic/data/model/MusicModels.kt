@@ -54,6 +54,15 @@ enum class SleepTimerOption(val label: String, val minutes: Int) {
     MIN_30("30 min", 30),
     MIN_45("45 min", 45),
     MIN_60("60 min", 60),
+    END_OF_TRACK("End of song", -1),
+}
+
+enum class PlaybackSpeedOption(val label: String, val speed: Float) {
+    S_0_75("0.75x", 0.75f),
+    S_1_0("1.0x", 1.0f),
+    S_1_25("1.25x", 1.25f),
+    S_1_5("1.5x", 1.5f),
+    S_2_0("2.0x", 2.0f),
 }
 
 enum class CrossfadeOption(val label: String, val seconds: Int) {
@@ -99,6 +108,30 @@ data class HomePersonalizationConfig(
     val showHaryanviCatalog: Boolean = true,
     val showPunjabiCatalog: Boolean = true,
     val showGlobalHits: Boolean = true,
+)
+
+@Serializable
+data class PlayerPreferences(
+    val blurUnfocusedLyrics: Boolean = true,
+    val showStatsForNerds: Boolean = false,
+    val driftingAmbientGradient: Boolean = true,
+    val lyricsOffsetMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val skipSilence: Boolean = false,
+    val loudnessNormalize: Boolean = false,
+    val sleepFadeOut: Boolean = true,
+    val noRepeatSession: Boolean = true,
+    val showQueueHistory: Boolean = true,
+    val swipeToPlayNext: Boolean = true,
+    val autoPlaySimilar: Boolean = true,
+)
+
+data class ReplayStats(
+    val totalPlays: Int = 0,
+    val totalListenMs: Long = 0L,
+    val uniqueTracksCount: Int = 0,
+    val topArtists: List<Pair<String, Int>> = emptyList(),
+    val topTracks: List<Pair<Track, Int>> = emptyList(),
 )
 
 @Serializable
@@ -150,6 +183,7 @@ data class UserPlaylist(
     val description: String = "",
     val trackIds: List<String> = emptyList(),
     val createdAtMs: Long = System.currentTimeMillis(),
+    val pinned: Boolean = false,
 )
 
 data class ResolvedAudio(

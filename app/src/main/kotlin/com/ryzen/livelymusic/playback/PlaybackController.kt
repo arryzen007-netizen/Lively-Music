@@ -43,6 +43,7 @@ import kotlin.coroutines.resumeWithException
 data class PlayerUiState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),
+    val queueHistory: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
@@ -58,6 +59,7 @@ data class PlayerUiState(
     val isLoadingLyrics: Boolean = false,
     val sleepOption: SleepTimerOption = SleepTimerOption.OFF,
     val sleepRemainingMs: Long = 0L,
+    val isLoadingRadio: Boolean = false,
 )
 
 class PlaybackController(
@@ -84,6 +86,9 @@ class PlaybackController(
     private var preResolvedNext: Pair<String, ResolvedAudio>? = null
     private var preResolvingTrackId: String? = null
     private var crossfadeTriggeredForTrackId: String? = null
+    private val sessionPlayedIds = mutableSetOf<String>()
+    private var accumulatedListenMs: Long = 0L
+    private var lastPollTimestampMs: Long = 0L
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -161,9 +166,87 @@ class PlaybackController(
         _uiState.value = current.copy(queue = mutable, currentIndex = newIdx)
     }
 
+    fun enqueueLast(track: Track) {
+        val current = _uiState.value
+        if (current.currentTrack == null) {
+            playTrack(track)
+            return
+        }
+        val mutable = current.queue.toMutableList()
+        mutable.removeAll { it.id == track.id }
+        mutable.add(track)
+        val newIdx = mutable.indexOfFirst { it.id == current.currentTrack.id }
+        _uiState.value = current.copy(queue = mutable, currentIndex = newIdx)
+    }
+
+    fun removeFromQueue(index: Int) {
+        val current = _uiState.value
+        if (index !in current.queue.indices || index == current.currentIndex) return
+        val mutable = current.queue.toMutableList()
+        mutable.removeAt(index)
+        val newIdx = current.currentTrack?.let { ct -> mutable.indexOfFirst { it.id == ct.id } } ?: -1
+        _uiState.value = current.copy(queue = mutable, currentIndex = newIdx)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val current = _uiState.value
+        if (fromIndex !in current.queue.indices || toIndex !in current.queue.indices || fromIndex == toIndex) return
+        val mutable = current.queue.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        val newIdx = current.currentTrack?.let { ct -> mutable.indexOfFirst { it.id == ct.id } } ?: -1
+        _uiState.value = current.copy(queue = mutable, currentIndex = newIdx)
+    }
+
+    fun clearUpcomingQueue() {
+        val current = _uiState.value
+        val track = current.currentTrack ?: return
+        _uiState.value = current.copy(queue = listOf(track), currentIndex = 0)
+    }
+
+    fun startRadioFromTrack(track: Track) {
+        scope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingRadio = true)
+            val seedQuery = "${track.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty()} ${track.title.take(20)}".trim()
+            runCatching {
+                onlineSource.searchTracks(seedQuery, songsOnly = true)
+            }.onSuccess { results ->
+                val filtered = results.filterNot { it.id == track.id }.take(20)
+                if (filtered.isNotEmpty()) {
+                    val isSameTrack = _uiState.value.currentTrack?.id == track.id
+                    if (isSameTrack) {
+                        _uiState.value = _uiState.value.copy(
+                            queue = listOf(track) + filtered,
+                            currentIndex = 0,
+                            isLoadingRadio = false,
+                        )
+                    } else {
+                        _uiState.value = _uiState.value.copy(isLoadingRadio = false)
+                        playTrack(track, listOf(track) + filtered)
+                    }
+                } else {
+                    _uiState.value = _uiState.value.copy(isLoadingRadio = false)
+                }
+            }.onFailure {
+                _uiState.value = _uiState.value.copy(isLoadingRadio = false)
+            }
+        }
+    }
+
+    fun applyPlayerPreferencesToEngine() {
+        val p = libraryStore.playerPrefs.value
+        LivelyPlaybackService.applyPlaybackSettings(p.playbackSpeed, p.skipSilence)
+    }
+
     private fun startIndexInQueue(index: Int, queue: List<Track>, useCrossfade: Boolean) {
         if (index !in queue.indices) return
         val track = queue[index]
+        val previousTrack = _uiState.value.currentTrack
+        val updatedHistory = if (previousTrack != null && previousTrack.id != track.id) {
+            (listOf(previousTrack) + _uiState.value.queueHistory.filterNot { it.id == previousTrack.id }).take(25)
+        } else {
+            _uiState.value.queueHistory
+        }
         val crossfadeMs = if (useCrossfade) libraryStore.crossfadeSeconds.value * 1000L else 0L
 
         if (crossfadeMs > 0L) {
@@ -177,9 +260,12 @@ class PlaybackController(
         playJob?.cancel()
         fadeInJob?.cancel()
         crossfadeTriggeredForTrackId = null
+        flushListenDuration()
+        sessionPlayedIds.add(track.id)
         _uiState.value = _uiState.value.copy(
             currentTrack = track,
             queue = queue,
+            queueHistory = updatedHistory,
             currentIndex = index,
             isBuffering = true,
             positionMs = 0L,
@@ -238,6 +324,7 @@ class PlaybackController(
                     mc.prepare()
                     mc.play()
                 }
+                applyPlayerPreferencesToEngine()
                 startProgressPolling()
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -355,8 +442,14 @@ class PlaybackController(
 
     fun setSleepTimer(option: SleepTimerOption) {
         sleepJob?.cancel()
+        controller?.volume = 1f
         if (option == SleepTimerOption.OFF) {
             _uiState.value = _uiState.value.copy(sleepOption = SleepTimerOption.OFF, sleepRemainingMs = 0L)
+            return
+        }
+        if (option == SleepTimerOption.END_OF_TRACK) {
+            val remaining = (_uiState.value.durationMs - _uiState.value.positionMs).coerceAtLeast(0L)
+            _uiState.value = _uiState.value.copy(sleepOption = option, sleepRemainingMs = remaining)
             return
         }
         var remaining = option.minutes * 60_000L
@@ -366,9 +459,15 @@ class PlaybackController(
                 delay(1_000L)
                 remaining = (remaining - 1_000L).coerceAtLeast(0L)
                 _uiState.value = _uiState.value.copy(sleepRemainingMs = remaining)
+                val fadeEnabled = libraryStore.playerPrefs.value.sleepFadeOut
+                if (fadeEnabled && remaining in 1L..30_000L) {
+                    val vol = (remaining.toFloat() / 30_000f).coerceIn(0.04f, 1f)
+                    controller?.volume = vol
+                }
             }
             if (isActive) {
                 controller?.pause()
+                controller?.volume = 1f
                 _uiState.value = _uiState.value.copy(
                     sleepOption = SleepTimerOption.OFF,
                     sleepRemainingMs = 0L,
@@ -382,9 +481,16 @@ class PlaybackController(
         val queue = state.queue
         if (queue.isEmpty()) return null
         if (state.repeatMode == RepeatMode.ONE) return state.currentIndex
+        val noRepeat = libraryStore.playerPrefs.value.noRepeatSession
         return when {
             state.shuffleEnabled && queue.size > 1 -> {
-                queue.indices.filterNot { it == state.currentIndex }.random()
+                val unplayed = if (noRepeat) {
+                    queue.indices.filter { it != state.currentIndex && queue[it].id !in sessionPlayedIds }
+                } else {
+                    emptyList()
+                }
+                val pool = unplayed.ifEmpty { queue.indices.filterNot { it == state.currentIndex } }
+                pool.random()
             }
             state.currentIndex + 1 < queue.size -> state.currentIndex + 1
             state.repeatMode == RepeatMode.ALL -> 0
@@ -394,6 +500,16 @@ class PlaybackController(
 
     private fun handleTrackEnded() {
         val state = _uiState.value
+        if (state.sleepOption == SleepTimerOption.END_OF_TRACK) {
+            controller?.pause()
+            controller?.volume = 1f
+            _uiState.value = state.copy(
+                isPlaying = false,
+                sleepOption = SleepTimerOption.OFF,
+                sleepRemainingMs = 0L,
+            )
+            return
+        }
         when (state.repeatMode) {
             RepeatMode.ONE -> {
                 seekTo(0L)
@@ -403,10 +519,36 @@ class PlaybackController(
                 val next = resolveNextIndex()
                 if (next != null) {
                     startIndexInQueue(next, state.queue, useCrossfade = false)
+                } else if (libraryStore.playerPrefs.value.autoPlaySimilar && state.currentTrack != null) {
+                    loadAndPlaySimilarAuto(state.currentTrack)
                 } else {
                     _uiState.value = state.copy(isPlaying = false, positionMs = state.durationMs)
                 }
             }
+        }
+    }
+
+    private fun loadAndPlaySimilarAuto(seed: Track) {
+        scope.launch {
+            val noRepeat = libraryStore.playerPrefs.value.noRepeatSession
+            val q = seed.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty().ifBlank { seed.title }
+            val results = runCatching { onlineSource.searchTracks(q, songsOnly = true) }.getOrDefault(emptyList())
+            val fresh = results.filter { it.id != seed.id && (!noRepeat || it.id !in sessionPlayedIds) }.take(12)
+            if (fresh.isNotEmpty()) {
+                val currentQueue = _uiState.value.queue
+                val startAt = currentQueue.size
+                startIndexInQueue(startAt, currentQueue + fresh, useCrossfade = false)
+            } else {
+                _uiState.value = _uiState.value.copy(isPlaying = false, positionMs = _uiState.value.durationMs)
+            }
+        }
+    }
+
+    private fun flushListenDuration() {
+        if (accumulatedListenMs >= 2_000L) {
+            val toFlush = accumulatedListenMs
+            accumulatedListenMs = 0L
+            libraryStore.recordListenDuration(toFlush)
         }
     }
 
@@ -471,10 +613,26 @@ class PlaybackController(
         val mc = controller ?: return
         val dur = mc.duration.takeIf { it > 0L } ?: _uiState.value.durationMs
         val pos = mc.currentPosition.coerceAtLeast(0L)
+        val playing = mc.isPlaying
+        val now = System.currentTimeMillis()
+        if (playing && lastPollTimestampMs > 0L) {
+            val delta = (now - lastPollTimestampMs).coerceIn(0L, 1_500L)
+            accumulatedListenMs += delta
+            if (accumulatedListenMs >= 10_000L) {
+                flushListenDuration()
+            }
+        }
+        lastPollTimestampMs = now
+        val sleepRem = if (_uiState.value.sleepOption == SleepTimerOption.END_OF_TRACK) {
+            (dur - pos).coerceAtLeast(0L)
+        } else {
+            _uiState.value.sleepRemainingMs
+        }
         _uiState.value = _uiState.value.copy(
             positionMs = pos,
             durationMs = dur,
-            isPlaying = mc.isPlaying,
+            isPlaying = playing,
+            sleepRemainingMs = sleepRem,
         )
     }
 }

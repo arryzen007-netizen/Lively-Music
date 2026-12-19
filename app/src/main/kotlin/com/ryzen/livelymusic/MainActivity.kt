@@ -106,9 +106,46 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
     val cacheUsedBytes by viewModel.audioCacheManager.usedBytes.collectAsState()
     val equalizerState by viewModel.audioEffectsManager.uiState.collectAsState()
     val homePersonalization by viewModel.libraryStore.homePersonalization.collectAsState()
+    val playerPrefs by viewModel.libraryStore.playerPrefs.collectAsState()
+    val replayStats by viewModel.libraryStore.replayStats.collectAsState()
     val eqUiState = equalizerState
     val downloadProgress by viewModel.downloadManager.activeProgress.collectAsState()
     val downloadStatusMsg by viewModel.downloadManager.statusMessage.collectAsState()
+    var backupStatusMsg by remember { mutableStateOf<String?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(viewModel.libraryStore.exportBackupJson().toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                backupStatusMsg = "Backup exported successfully."
+            }.onFailure { err ->
+                backupStatusMsg = "Export failed: ${err.localizedMessage}"
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read file")
+                viewModel.libraryStore.importBackupJson(raw).getOrThrow()
+            }.onSuccess { msg ->
+                viewModel.playbackController.applyPlayerPreferencesToEngine()
+                viewModel.audioEffectsManager.setLoudnessNormalization(viewModel.libraryStore.playerPrefs.value.loudnessNormalize)
+                backupStatusMsg = msg
+            }.onFailure { err ->
+                backupStatusMsg = "Import failed: ${err.localizedMessage}"
+            }
+        }
+    }
 
     var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
     var libraryInitialTab by remember { mutableStateOf(0) }
@@ -163,6 +200,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 artworkUrl = playerState.currentTrack?.artworkUrl,
                 dynamicGlowEnabled = dynamicArtworkGlow,
                 hazeState = backdropHazeState,
+                driftingGradient = playerPrefs.driftingAmbientGradient,
             )
 
             // 2. Screen content captured for iOS Liquid Glass floating dock & sheets
@@ -188,7 +226,13 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         },
                         onToggleLike = viewModel.libraryStore::toggleLike,
                         onDownloadTrack = viewModel.downloadManager::downloadTrack,
-                        onEnqueueNext = viewModel.playbackController::enqueueNext,
+                        onEnqueueNext = { t ->
+                            if (playerPrefs.swipeToPlayNext) {
+                                viewModel.playbackController.enqueueNext(t)
+                            } else {
+                                viewModel.playbackController.enqueueLast(t)
+                            }
+                        },
                         onAddToPlaylist = { playlistTargetTrack = it },
                         onOpenSearch = { currentDestination = AppDestination.SEARCH },
                         onQuickMoodQuery = { mood ->
@@ -248,7 +292,10 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         onOpenCreatePlaylist = { showCreatePlaylistDialog = true },
                         onOpenImportSpotify = { showImportSpotifyDialog = true },
                         onDeletePlaylist = viewModel.libraryStore::deletePlaylist,
+                        onRenamePlaylist = viewModel.libraryStore::renamePlaylist,
+                        onTogglePinPlaylist = viewModel.libraryStore::togglePinPlaylist,
                         onRemoveFromPlaylist = viewModel.libraryStore::removeTrackFromPlaylist,
+                        replayStats = replayStats,
                     )
 
                     AppDestination.SETTINGS -> SettingsScreen(
@@ -261,8 +308,10 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         cacheUsedBytes = cacheUsedBytes,
                         eqState = eqUiState,
                         homePersonalization = homePersonalization,
+                        playerPrefs = playerPrefs,
                         offlineCount = downloadedTracks.size,
                         offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
+                        backupStatusMsg = backupStatusMsg,
                         bottomOverlayPadding = bottomOverlayPadding,
                         onSelectThemePreset = viewModel.libraryStore::setThemePreset,
                         onSelectGlassIntensity = viewModel.libraryStore::setGlassIntensity,
@@ -277,11 +326,14 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         onSelectCacheLimitMb = viewModel::setCacheLimitMb,
                         onClearCache = viewModel::clearAudioCache,
                         onUpdateHomePersonalization = viewModel::updateHomePersonalization,
+                        onUpdatePlayerPrefs = viewModel::updatePlayerPreferences,
                         onResetPlaybackStats = viewModel::resetPersonalizationHistory,
                         onOpenOfflineLibrary = {
                             libraryInitialTab = 2
                             currentDestination = AppDestination.LIBRARY
                         },
+                        onExportBackup = { exportBackupLauncher.launch("lively-music-backup.json") },
+                        onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                     )
                 }
             }
@@ -365,6 +417,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 NowPlayingOverlay(
                     playerState = playerState,
                     audioQuality = audioQuality,
+                    playerPrefs = playerPrefs,
                     likedIdSet = likedIdSet,
                     downloadedIdSet = downloadedIdSet,
                     downloadProgress = downloadProgress,
@@ -379,7 +432,12 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                     onDownloadTrack = viewModel.downloadManager::downloadTrack,
                     onAddToPlaylist = { playlistTargetTrack = it },
                     onPlayFromQueue = { t -> viewModel.playbackController.playTrack(t) },
+                    onRemoveFromQueue = viewModel.playbackController::removeFromQueue,
+                    onMoveQueueItem = viewModel.playbackController::moveQueueItem,
+                    onClearUpcomingQueue = viewModel.playbackController::clearUpcomingQueue,
+                    onStartRadio = viewModel.playbackController::startRadioFromTrack,
                     onSelectSleepTimer = viewModel.playbackController::setSleepTimer,
+                    onUpdatePlayerPrefs = viewModel::updatePlayerPreferences,
                     onOpenEqualizer = { showEqualizer = true },
                 )
             }

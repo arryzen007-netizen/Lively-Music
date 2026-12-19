@@ -5,6 +5,7 @@
 package com.ryzen.livelymusic.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,20 +30,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ryzen.livelymusic.data.model.DownloadedTrack
+import com.ryzen.livelymusic.data.model.ReplayStats
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
 import com.ryzen.livelymusic.data.model.formatBytes
@@ -99,7 +109,10 @@ fun LibraryScreen(
     onOpenCreatePlaylist: () -> Unit,
     onOpenImportSpotify: () -> Unit,
     onDeletePlaylist: (String) -> Unit,
+    onRenamePlaylist: (String, String) -> Unit = { _, _ -> },
+    onTogglePinPlaylist: (String) -> Unit = {},
     onRemoveFromPlaylist: (String, String) -> Unit,
+    replayStats: ReplayStats = ReplayStats(),
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(initialTab) }
@@ -107,6 +120,8 @@ fun LibraryScreen(
         selectedTab = initialTab
     }
     var activePlaylistId by remember { mutableStateOf<String?>(null) }
+    var showReplayDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<UserPlaylist?>(null) }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -138,14 +153,23 @@ fun LibraryScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         LivelyScreenHeader(
             title = "Library",
-            subtitle = "Favorites, Spotify playlists, offline & device",
+            subtitle = "Favorites, Spotify playlists, Replay, offline & device",
             trailingContent = {
-                IconButton(onClick = onOpenCreatePlaylist) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "New Playlist",
-                        tint = LivelyPalette.EmeraldGlow,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showReplayDialog = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.BarChart,
+                            contentDescription = "Your Replay",
+                            tint = LivelyPalette.CyanPrism,
+                        )
+                    }
+                    IconButton(onClick = onOpenCreatePlaylist) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New Playlist",
+                            tint = LivelyPalette.EmeraldGlow,
+                        )
+                    }
                 }
             },
         )
@@ -372,20 +396,38 @@ fun LibraryScreen(
                                             )
                                             Text(
                                                 text = buildString {
+                                                    if (pl.pinned) append("PINNED • ")
                                                     append("${pl.trackIds.size} track(s)")
                                                     if (pl.description.isNotBlank()) {
                                                         append(" • ${pl.description}")
                                                     }
                                                 },
-                                                color = LivelyPalette.TextSecondary,
+                                                color = if (pl.pinned) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
                                                 fontSize = 12.sp,
                                             )
                                         }
-                                        IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                        IconButton(onClick = { onTogglePinPlaylist(pl.id) }, modifier = Modifier.size(34.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.PushPin,
+                                                contentDescription = if (pl.pinned) "Unpin" else "Pin",
+                                                tint = if (pl.pinned) LivelyPalette.EmeraldGlow else LivelyPalette.TextMuted,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        IconButton(onClick = { renameTarget = pl }, modifier = Modifier.size(34.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = "Rename playlist",
+                                                tint = LivelyPalette.CyanPrism,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        IconButton(onClick = { onDeletePlaylist(pl.id) }, modifier = Modifier.size(34.dp)) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DeleteOutline,
                                                 contentDescription = "Delete playlist",
                                                 tint = LivelyPalette.TextMuted,
+                                                modifier = Modifier.size(18.dp),
                                             )
                                         }
                                     }
@@ -539,6 +581,175 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    renameTarget?.let { target ->
+        var draft by remember(target.id) { mutableStateOf(target.name) }
+        Dialog(onDismissRequest = { renameTarget = null }) {
+            LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text("Rename Playlist", color = LivelyPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        label = { Text("Playlist name") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = LivelyPalette.TextPrimary,
+                            unfocusedTextColor = LivelyPalette.TextPrimary,
+                            focusedBorderColor = LivelyPalette.EmeraldGlow,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { renameTarget = null }) {
+                            Text("Cancel", color = LivelyPalette.TextSecondary)
+                        }
+                        TextButton(
+                            onClick = {
+                                if (draft.isNotBlank()) {
+                                    onRenamePlaylist(target.id, draft.trim())
+                                    renameTarget = null
+                                }
+                            },
+                        ) {
+                            Text("Save", color = LivelyPalette.EmeraldGlow, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReplayDialog) {
+        val minutes = (replayStats.totalListenMs / 60_000L).toInt()
+        val replayQueue = replayStats.topTracks.map { it.first }
+        Dialog(onDismissRequest = { showReplayDialog = false }) {
+            LivelyGlassBox(shape = RoundedCornerShape(28.dp), accentTint = LivelyPalette.EmeraldGlow) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Your Replay", color = LivelyPalette.TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Built privately on this device", color = LivelyPalette.TextSecondary, fontSize = 11.sp)
+                        }
+                        IconButton(
+                            onClick = {
+                                val topArtistsTxt = replayStats.topArtists.take(3)
+                                    .mapIndexed { i, (name, c) -> "${i + 1}. $name ($c plays)" }
+                                    .joinToString("\n")
+                                val shareTxt = buildString {
+                                    append("My Lively Music Replay\n")
+                                    append("$minutes min listened • ${replayStats.totalPlays} plays • ${replayStats.uniqueTracksCount} songs\n")
+                                    if (topArtistsTxt.isNotBlank()) {
+                                        append("\nTop Artists:\n$topArtistsTxt\n")
+                                    }
+                                    append("\n(App created by ryzen)")
+                                }
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareTxt)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share my Replay"))
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share Replay", tint = LivelyPalette.EmeraldGlow)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReplayStatTile("Minutes", "$minutes", LivelyPalette.EmeraldGlow, Modifier.weight(1f))
+                        ReplayStatTile("Plays", "${replayStats.totalPlays}", LivelyPalette.CyanPrism, Modifier.weight(1f))
+                        ReplayStatTile("Songs", "${replayStats.uniqueTracksCount}", LivelyPalette.VioletAura, Modifier.weight(1f))
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (replayStats.totalPlays == 0) {
+                        Text(
+                            "Listen to a few songs to unlock your on-device Replay stats.",
+                            color = LivelyPalette.TextSecondary,
+                            fontSize = 12.sp,
+                        )
+                    } else {
+                        if (replayStats.topArtists.isNotEmpty()) {
+                            Text("TOP ARTISTS", color = LivelyPalette.CyanPrism, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            replayStats.topArtists.take(4).forEachIndexed { idx, (name, count) ->
+                                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text("${idx + 1}. $name", color = LivelyPalette.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$count plays", color = LivelyPalette.TextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        if (replayStats.topTracks.isNotEmpty()) {
+                            Text("TOP TRACKS", color = LivelyPalette.EmeraldGlow, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            replayStats.topTracks.take(4).forEachIndexed { idx, (tr, count) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onPlayTrack(tr, replayQueue)
+                                            showReplayDialog = false
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("${idx + 1}. ${tr.title}", color = LivelyPalette.TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("$count×", color = LivelyPalette.EmeraldGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            LivelyGlassSurfaceButton(
+                                onClick = {
+                                    onPlayTrack(replayQueue.first(), replayQueue)
+                                    showReplayDialog = false
+                                },
+                                containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.24f),
+                                borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = LivelyPalette.EmeraldGlow, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Play your Replay", color = LivelyPalette.EmeraldGlow, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { showReplayDialog = false }) {
+                            Text("Close", color = LivelyPalette.TextSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplayStatTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(accent.copy(alpha = 0.14f))
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, color = accent, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+        Text(label, color = LivelyPalette.TextSecondary, fontSize = 10.sp)
     }
 }
 

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
@@ -43,7 +44,9 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PlayCircleOutline
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -77,6 +80,8 @@ import com.ryzen.livelymusic.data.model.CacheSizeOption
 import com.ryzen.livelymusic.data.model.CrossfadeOption
 import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
+import com.ryzen.livelymusic.data.model.PlaybackSpeedOption
+import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.playback.AudioEffectsManager
 import com.ryzen.livelymusic.playback.EqualizerUiState
@@ -104,15 +109,19 @@ private enum class SettingsSubObject(
     THEME_PALETTE(SettingsMainObject.THEME, "Color Themes", Icons.Rounded.ColorLens),
     THEME_GLASS_DEPTH(SettingsMainObject.THEME, "Liquid Glass Depth", Icons.Rounded.Layers),
     THEME_ARTWORK_AURA(SettingsMainObject.THEME, "Dynamic Cover Aura", Icons.Rounded.AutoAwesome),
+    THEME_PLAYER_APPEARANCE(SettingsMainObject.THEME, "Player Appearance", Icons.Rounded.Visibility),
 
     AUDIO_QUALITY(SettingsMainObject.AUDIO, "Quality Lock", Icons.Rounded.HighQuality),
     AUDIO_EQUALIZER(SettingsMainObject.AUDIO, "Studio Equalizer", Icons.Rounded.Equalizer),
     AUDIO_CACHE(SettingsMainObject.AUDIO, "Music Stream Cache", Icons.Rounded.Cached),
+    AUDIO_PLAYBACK_DSP(SettingsMainObject.AUDIO, "Playback Audio", Icons.Rounded.GraphicEq),
 
     PLAYBACK_CROSSFADE(SettingsMainObject.PLAYBACK, "Crossfade", Icons.Rounded.Tune),
+    PLAYBACK_SPEED_QUEUE(SettingsMainObject.PLAYBACK, "Speed & Queue", Icons.Rounded.Speed),
     PLAYBACK_HOME(SettingsMainObject.PLAYBACK, "Home Personalization", Icons.Rounded.Home),
 
     APP_OFFLINE(SettingsMainObject.APP, "Offline App Downloads", Icons.Rounded.DownloadDone),
+    APP_BACKUP(SettingsMainObject.APP, "Backup & Restore", Icons.Rounded.Backup),
     APP_ABOUT(SettingsMainObject.APP, "About", Icons.Rounded.Info),
 }
 
@@ -127,8 +136,10 @@ fun SettingsScreen(
     cacheUsedBytes: Long,
     eqState: EqualizerUiState,
     homePersonalization: HomePersonalizationConfig,
+    playerPrefs: PlayerPreferences = PlayerPreferences(),
     offlineCount: Int,
     offlineBytes: Long,
+    backupStatusMsg: String? = null,
     bottomOverlayPadding: Dp,
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectGlassIntensity: (GlassIntensity) -> Unit,
@@ -143,8 +154,11 @@ fun SettingsScreen(
     onSelectCacheLimitMb: (Int) -> Unit,
     onClearCache: () -> Unit,
     onUpdateHomePersonalization: (HomePersonalizationConfig) -> Unit,
+    onUpdatePlayerPrefs: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {},
     onResetPlaybackStats: () -> Unit,
     onOpenOfflineLibrary: () -> Unit,
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
 ) {
     var selectedMain by remember { mutableStateOf<SettingsMainObject?>(null) }
     var selectedSub by remember { mutableStateOf<SettingsSubObject?>(null) }
@@ -256,12 +270,26 @@ fun SettingsScreen(
                                 SettingsSubObject.THEME_PALETTE -> themePreset.label
                                 SettingsSubObject.THEME_GLASS_DEPTH -> glassIntensity.label
                                 SettingsSubObject.THEME_ARTWORK_AURA -> if (dynamicArtworkGlow) "Enabled" else "Off"
+                                SettingsSubObject.THEME_PLAYER_APPEARANCE -> buildString {
+                                    append(if (playerPrefs.blurUnfocusedLyrics) "Blur Lyrics" else "Clear Lyrics")
+                                    if (playerPrefs.showStatsForNerds) append(" • Nerds")
+                                }
                                 SettingsSubObject.AUDIO_QUALITY -> audioQuality.shortBadge
                                 SettingsSubObject.AUDIO_EQUALIZER -> if (eqState.config.enabled) eqState.config.presetName else "Off"
                                 SettingsSubObject.AUDIO_CACHE -> "${formatBytes(cacheUsedBytes)} / ${cacheSizeMb} MB"
+                                SettingsSubObject.AUDIO_PLAYBACK_DSP -> buildString {
+                                    if (playerPrefs.skipSilence) append("Skip Silence")
+                                    if (playerPrefs.loudnessNormalize) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("Normalized")
+                                    }
+                                    if (isEmpty()) append("Standard")
+                                }
                                 SettingsSubObject.PLAYBACK_CROSSFADE -> if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"
+                                SettingsSubObject.PLAYBACK_SPEED_QUEUE -> "${playerPrefs.playbackSpeed}x • AutoPlay ${if (playerPrefs.autoPlaySimilar) "On" else "Off"}"
                                 SettingsSubObject.PLAYBACK_HOME -> if (homePersonalization.enabled) "Active" else "Off"
                                 SettingsSubObject.APP_OFFLINE -> "$offlineCount track(s)"
+                                SettingsSubObject.APP_BACKUP -> "Local JSON (No Login)"
                                 SettingsSubObject.APP_ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
                             }
                             DrillDownRowCard(
@@ -294,6 +322,11 @@ fun SettingsScreen(
                                     onToggle = onToggleDynamicGlow,
                                 )
 
+                                SettingsSubObject.THEME_PLAYER_APPEARANCE -> PlayerAppearanceEditor(
+                                    prefs = playerPrefs,
+                                    onUpdate = onUpdatePlayerPrefs,
+                                )
+
                                 SettingsSubObject.AUDIO_QUALITY -> QualityLockEditor(
                                     current = audioQuality,
                                     onSelect = onSelectAudioQuality,
@@ -315,9 +348,19 @@ fun SettingsScreen(
                                     onClearCache = onClearCache,
                                 )
 
+                                SettingsSubObject.AUDIO_PLAYBACK_DSP -> PlaybackAudioDspEditor(
+                                    prefs = playerPrefs,
+                                    onUpdate = onUpdatePlayerPrefs,
+                                )
+
                                 SettingsSubObject.PLAYBACK_CROSSFADE -> CrossfadeEditor(
                                     seconds = crossfadeSeconds,
                                     onSelect = onSelectCrossfadeSeconds,
+                                )
+
+                                SettingsSubObject.PLAYBACK_SPEED_QUEUE -> SpeedAndQueueEditor(
+                                    prefs = playerPrefs,
+                                    onUpdate = onUpdatePlayerPrefs,
                                 )
 
                                 SettingsSubObject.PLAYBACK_HOME -> HomePersonalizationEditor(
@@ -330,6 +373,12 @@ fun SettingsScreen(
                                     count = offlineCount,
                                     totalBytes = offlineBytes,
                                     onOpenDownloads = onOpenOfflineLibrary,
+                                )
+
+                                SettingsSubObject.APP_BACKUP -> BackupRestoreEditor(
+                                    statusMessage = backupStatusMsg,
+                                    onExport = onExportBackup,
+                                    onImport = onImportBackup,
                                 )
 
                                 SettingsSubObject.APP_ABOUT -> AboutAppCard()
@@ -783,6 +832,145 @@ private fun OfflineStorageEditor(
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerAppearanceEditor(
+    prefs: PlayerPreferences,
+    onUpdate: ((PlayerPreferences) -> PlayerPreferences) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.VioletAura) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Player Appearance", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            PersonalizationToggleRow("Blur unfocused lyrics lines", prefs.blurUnfocusedLyrics) { checked ->
+                onUpdate { it.copy(blurUnfocusedLyrics = checked) }
+            }
+            PersonalizationToggleRow("Stats for nerds (codec & source)", prefs.showStatsForNerds) { checked ->
+                onUpdate { it.copy(showStatsForNerds = checked) }
+            }
+            PersonalizationToggleRow("Drifting ambient gradient orbs", prefs.driftingAmbientGradient) { checked ->
+                onUpdate { it.copy(driftingAmbientGradient = checked) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackAudioDspEditor(
+    prefs: PlayerPreferences,
+    onUpdate: ((PlayerPreferences) -> PlayerPreferences) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Playback Audio Processing", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Zero-login on-device audio tuning powered by ExoPlayer & Android AudioFX.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
+            PersonalizationToggleRow("Skip silence in tracks", prefs.skipSilence) { checked ->
+                onUpdate { it.copy(skipSilence = checked) }
+            }
+            PersonalizationToggleRow("Loudness normalization boost", prefs.loudnessNormalize) { checked ->
+                onUpdate { it.copy(loudnessNormalize = checked) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedAndQueueEditor(
+    prefs: PlayerPreferences,
+    onUpdate: ((PlayerPreferences) -> PlayerPreferences) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Speed, Timer & Queue", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Playback Speed", color = LivelyPalette.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlaybackSpeedOption.entries.forEach { sp ->
+                    val selected = prefs.playbackSpeed == sp.speed
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .appleBounceClick { onUpdate { it.copy(playbackSpeed = sp.speed) } }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(sp.label, color = if (selected) LivelyPalette.EmeraldGlow else LivelyPalette.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            PersonalizationToggleRow("Sleep timer 30s fade-out", prefs.sleepFadeOut) { checked ->
+                onUpdate { it.copy(sleepFadeOut = checked) }
+            }
+            PersonalizationToggleRow("Don't repeat songs this session", prefs.noRepeatSession) { checked ->
+                onUpdate { it.copy(noRepeatSession = checked) }
+            }
+            PersonalizationToggleRow("Show queue history", prefs.showQueueHistory) { checked ->
+                onUpdate { it.copy(showQueueHistory = checked) }
+            }
+            PersonalizationToggleRow("AutoPlay similar tracks", prefs.autoPlaySimilar) { checked ->
+                onUpdate { it.copy(autoPlaySimilar = checked) }
+            }
+            PersonalizationToggleRow("Swipe right to Play Next", prefs.swipeToPlayNext) { checked ->
+                onUpdate { it.copy(swipeToPlayNext = checked) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupRestoreEditor(
+    statusMessage: String?,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Local Backup & Restore", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Export or import playlists, liked songs, Replay stats, and settings as a local JSON file — no cloud login needed.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LivelyGlassSurfaceButton(
+                    onClick = onExport,
+                    containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.22f),
+                    borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "Export JSON",
+                        color = LivelyPalette.EmeraldGlow,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+                LivelyGlassSurfaceButton(
+                    onClick = onImport,
+                    containerColor = LivelyPalette.CyanPrism.copy(alpha = 0.20f),
+                    borderColor = LivelyPalette.CyanPrism.copy(alpha = 0.55f),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        "Import JSON",
+                        color = LivelyPalette.CyanPrism,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            if (!statusMessage.isNullOrBlank()) {
+                Text(statusMessage, color = LivelyPalette.EmeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

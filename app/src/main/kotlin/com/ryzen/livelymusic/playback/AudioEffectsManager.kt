@@ -6,6 +6,7 @@ package com.ryzen.livelymusic.playback
 
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
 import android.media.audiofx.Virtualizer
 import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.store.LibraryStore
@@ -51,6 +52,7 @@ class AudioEffectsManager(private val libraryStore: LibraryStore) {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
 
     private val _uiState = MutableStateFlow(
         EqualizerUiState(
@@ -89,6 +91,7 @@ class AudioEffectsManager(private val libraryStore: LibraryStore) {
 
             bassBoost = runCatching { BassBoost(0, audioSessionId) }.getOrNull()
             virtualizer = runCatching { Virtualizer(0, audioSessionId) }.getOrNull()
+            loudnessEnhancer = runCatching { LoudnessEnhancer(audioSessionId) }.getOrNull()
 
             val normalized = normalizeConfig(_uiState.value.config, numBands)
             _uiState.value = EqualizerUiState(
@@ -154,6 +157,16 @@ class AudioEffectsManager(private val libraryStore: LibraryStore) {
         )
     }
 
+    @Synchronized
+    fun setLoudnessNormalization(enabled: Boolean) {
+        runCatching {
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(if (enabled) 350 else 0)
+                le.enabled = enabled
+            }
+        }
+    }
+
     private fun updateAndApply(next: EqualizerConfig) {
         libraryStore.setEqualizerConfig(next)
         _uiState.value = _uiState.value.copy(config = next)
@@ -190,6 +203,13 @@ class AudioEffectsManager(private val libraryStore: LibraryStore) {
                 }
             }
         }
+        runCatching {
+            val normEnabled = libraryStore.playerPrefs.value.loudnessNormalize
+            loudnessEnhancer?.let { le ->
+                le.setTargetGain(if (normEnabled) 350 else 0)
+                le.enabled = normEnabled
+            }
+        }
     }
 
     private fun normalizeConfig(raw: EqualizerConfig, bandCount: Int): EqualizerConfig {
@@ -206,9 +226,11 @@ class AudioEffectsManager(private val libraryStore: LibraryStore) {
         runCatching { equalizer?.release() }
         runCatching { bassBoost?.release() }
         runCatching { virtualizer?.release() }
+        runCatching { loudnessEnhancer?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
+        loudnessEnhancer = null
         currentSessionId = 0
     }
 }

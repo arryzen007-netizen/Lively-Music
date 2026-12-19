@@ -12,6 +12,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
@@ -37,6 +38,10 @@ class LivelyPlaybackService : MediaSessionService() {
 
         fun startOverlapFadeOut(item: MediaItem, positionMs: Long, durationMs: Long) {
             activeServiceRef?.get()?.runOverlapFadeOut(item, positionMs, durationMs)
+        }
+
+        fun applyPlaybackSettings(speed: Float, skipSilence: Boolean) {
+            activeServiceRef?.get()?.applyPlaybackSettingsInternal(speed, skipSilence)
         }
     }
 
@@ -99,6 +104,9 @@ class LivelyPlaybackService : MediaSessionService() {
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) {
             app.audioEffectsManager.attachToSession(player.audioSessionId)
         }
+        val initialPrefs = app.libraryStore.playerPrefs.value
+        player.playbackParameters = PlaybackParameters(initialPrefs.playbackSpeed.coerceIn(0.5f, 2.0f))
+        player.skipSilenceEnabled = initialPrefs.skipSilence
 
         val launchIntent = PendingIntent.getActivity(
             this,
@@ -137,6 +145,15 @@ class LivelyPlaybackService : MediaSessionService() {
                 deck.clearMediaItems()
                 deck.volume = 1f
             }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun applyPlaybackSettingsInternal(speed: Float, skipSilence: Boolean) {
+        Handler(Looper.getMainLooper()).post {
+            val player = mediaSession?.player as? ExoPlayer ?: return@post
+            player.playbackParameters = PlaybackParameters(speed.coerceIn(0.5f, 2.0f))
+            player.skipSilenceEnabled = skipSilence
         }
     }
 

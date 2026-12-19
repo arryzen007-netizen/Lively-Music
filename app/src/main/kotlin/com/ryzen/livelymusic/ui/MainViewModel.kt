@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.ryzen.livelymusic.LivelyMusicApp
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
+import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.SearchFilter
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.source.SpotifyImportProgress
@@ -106,6 +107,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetPersonalizationHistory() {
         libraryStore.resetPlaybackHistoryStats()
         refreshHome()
+    }
+
+    fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences) {
+        libraryStore.updatePlayerPreferences(transform)
+        val prefs = libraryStore.playerPrefs.value
+        playbackController.applyPlayerPreferencesToEngine()
+        audioEffectsManager.setLoudnessNormalization(prefs.loudnessNormalize)
     }
 
     fun updateSearchQuery(query: String) {

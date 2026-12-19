@@ -12,6 +12,8 @@ import com.ryzen.livelymusic.data.model.DownloadedTrack
 import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
+import com.ryzen.livelymusic.data.model.PlayerPreferences
+import com.ryzen.livelymusic.data.model.ReplayStats
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,8 @@ private data class PersistedLibraryState(
     val likedIds: List<String> = emptyList(),
     val recentIds: List<String> = emptyList(),
     val artistPlayCounts: Map<String, Int> = emptyMap(),
+    val trackPlayCounts: Map<String, Int> = emptyMap(),
+    val totalListenMs: Long = 0L,
     val playlists: List<UserPlaylist> = emptyList(),
     val downloadedTracks: List<DownloadedTrack> = emptyList(),
     val searchHistory: List<String> = emptyList(),
@@ -39,6 +43,7 @@ private data class PersistedLibraryState(
     val cacheSizeMb: Int = 512,
     val equalizerConfig: EqualizerConfig = EqualizerConfig(),
     val homePersonalization: HomePersonalizationConfig = HomePersonalizationConfig(),
+    val playerPrefs: PlayerPreferences = PlayerPreferences(),
 )
 
 class LibraryStore(context: Context) {
@@ -92,6 +97,12 @@ class LibraryStore(context: Context) {
     private val _homePersonalization = MutableStateFlow(state.homePersonalization)
     val homePersonalization: StateFlow<HomePersonalizationConfig> = _homePersonalization.asStateFlow()
 
+    private val _playerPrefs = MutableStateFlow(state.playerPrefs)
+    val playerPrefs: StateFlow<PlayerPreferences> = _playerPrefs.asStateFlow()
+
+    private val _replayStats = MutableStateFlow(buildReplayStats(state))
+    val replayStats: StateFlow<ReplayStats> = _replayStats.asStateFlow()
+
     private val _likedIdSet = MutableStateFlow(state.likedIds.toSet())
     val likedIdSet: StateFlow<Set<String>> = _likedIdSet.asStateFlow()
 
@@ -111,6 +122,8 @@ class LibraryStore(context: Context) {
         val updatedKnown = state.knownTracks.toMutableMap().apply { put(track.id, track) }
         val updatedRecent = (listOf(track.id) + state.recentIds.filterNot { it == track.id }).take(40)
         val counts = state.artistPlayCounts.toMutableMap()
+        val trackCounts = state.trackPlayCounts.toMutableMap()
+        trackCounts[track.id] = (trackCounts[track.id] ?: 0) + 1
         track.artist
             .split(",", "&", "feat.", "Feat.")
             .map { it.trim() }
@@ -128,13 +141,27 @@ class LibraryStore(context: Context) {
                 knownTracks = updatedKnown,
                 recentIds = updatedRecent,
                 artistPlayCounts = counts,
+                trackPlayCounts = trackCounts,
             ),
         )
     }
 
     @Synchronized
+    fun recordListenDuration(deltaMs: Long) {
+        if (deltaMs <= 0L || deltaMs > 60_000L) return
+        commit(state.copy(totalListenMs = state.totalListenMs + deltaMs))
+    }
+
+    @Synchronized
     fun resetPlaybackHistoryStats() {
-        commit(state.copy(recentIds = emptyList(), artistPlayCounts = emptyMap()))
+        commit(
+            state.copy(
+                recentIds = emptyList(),
+                artistPlayCounts = emptyMap(),
+                trackPlayCounts = emptyMap(),
+                totalListenMs = 0L,
+            ),
+        )
     }
 
     @Synchronized
@@ -165,6 +192,24 @@ class LibraryStore(context: Context) {
     @Synchronized
     fun deletePlaylist(playlistId: String) {
         commit(state.copy(playlists = state.playlists.filterNot { it.id == playlistId }))
+    }
+
+    @Synchronized
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val updated = state.playlists.map { pl ->
+            if (pl.id == playlistId) pl.copy(name = clean) else pl
+        }
+        commit(state.copy(playlists = updated))
+    }
+
+    @Synchronized
+    fun togglePinPlaylist(playlistId: String) {
+        val updated = state.playlists.map { pl ->
+            if (pl.id == playlistId) pl.copy(pinned = !pl.pinned) else pl
+        }.sortedByDescending { it.pinned }
+        commit(state.copy(playlists = updated))
     }
 
     @Synchronized
@@ -271,16 +316,87 @@ class LibraryStore(context: Context) {
         commit(state.copy(homePersonalization = config))
     }
 
+    @Synchronized
+    fun setPlayerPreferences(prefs: PlayerPreferences) {
+        commit(state.copy(playerPrefs = prefs))
+    }
+
+    @Synchronized
+    fun updatePlayerPreferences(transform: (PlayerPreferences) -> PlayerPreferences) {
+        commit(state.copy(playerPrefs = transform(state.playerPrefs)))
+    }
+
+    @Synchronized
+    fun exportBackupJson(): String {
+        val exportable = state.copy(downloadedTracks = emptyList())
+        return json.encodeToString(exportable)
+    }
+
+    @Synchronized
+    fun importBackupJson(rawJson: String): Result<String> = runCatching {
+        val imported = json.decodeFromString<PersistedLibraryState>(rawJson)
+        val mergedKnown = state.knownTracks + imported.knownTracks
+        val mergedLiked = (imported.likedIds + state.likedIds).distinct()
+        val existingPlaylistIds = state.playlists.map { it.id }.toSet()
+        val mergedPlaylists = (state.playlists + imported.playlists.filter { it.id !in existingPlaylistIds })
+            .sortedByDescending { it.pinned }
+        commit(
+            state.copy(
+                knownTracks = mergedKnown,
+                likedIds = mergedLiked,
+                recentIds = (imported.recentIds + state.recentIds).distinct().take(40),
+                artistPlayCounts = imported.artistPlayCounts.ifEmpty { state.artistPlayCounts },
+                trackPlayCounts = imported.trackPlayCounts.ifEmpty { state.trackPlayCounts },
+                totalListenMs = maxOf(state.totalListenMs, imported.totalListenMs),
+                playlists = mergedPlaylists,
+                audioQuality = imported.audioQuality,
+                glassIntensity = imported.glassIntensity,
+                themePreset = imported.themePreset,
+                dynamicArtworkGlow = imported.dynamicArtworkGlow,
+                crossfadeSeconds = imported.crossfadeSeconds,
+                cacheSizeMb = imported.cacheSizeMb,
+                equalizerConfig = imported.equalizerConfig,
+                homePersonalization = imported.homePersonalization,
+                playerPrefs = imported.playerPrefs,
+            ),
+        )
+        "Imported ${imported.playlists.size} playlist(s) & ${imported.likedIds.size} liked track(s)"
+    }
+
+    private fun buildReplayStats(s: PersistedLibraryState): ReplayStats {
+        val topArtists = s.artistPlayCounts.entries
+            .sortedByDescending { it.value }
+            .take(8)
+            .map { it.key to it.value }
+        val topTracks = s.trackPlayCounts.entries
+            .sortedByDescending { it.value }
+            .mapNotNull { (id, count) -> s.knownTracks[id]?.let { it to count } }
+            .take(15)
+        return ReplayStats(
+            totalPlays = s.trackPlayCounts.values.sum(),
+            totalListenMs = s.totalListenMs,
+            uniqueTracksCount = s.trackPlayCounts.size,
+            topArtists = topArtists,
+            topTracks = topTracks,
+        )
+    }
+
     private fun commit(next: PersistedLibraryState) {
+        val topTrackIds = next.trackPlayCounts.entries
+            .sortedByDescending { it.value }
+            .take(30)
+            .map { it.key }
         val pinnedIds = buildSet {
             addAll(next.likedIds)
             addAll(next.recentIds)
+            addAll(topTrackIds)
             next.playlists.forEach { addAll(it.trackIds) }
             next.downloadedTracks.forEach { add(it.track.id) }
         }
         val compactedKnown = next.knownTracks.filterKeys { it in pinnedIds }
         val normalized = next.copy(
             knownTracks = compactedKnown,
+            playlists = next.playlists.sortedByDescending { it.pinned },
             downloadedTracks = pruneMissingFiles(next.downloadedTracks),
         )
         state = normalized
@@ -301,6 +417,8 @@ class LibraryStore(context: Context) {
         _cacheSizeMb.value = normalized.cacheSizeMb
         _equalizerConfig.value = normalized.equalizerConfig
         _homePersonalization.value = normalized.homePersonalization
+        _playerPrefs.value = normalized.playerPrefs
+        _replayStats.value = buildReplayStats(normalized)
         _likedIdSet.value = normalized.likedIds.toSet()
     }
 

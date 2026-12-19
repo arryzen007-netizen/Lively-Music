@@ -401,6 +401,20 @@ fun GlassTrackRow(
     LivelyGlassBox(
         modifier = modifier
             .fillMaxWidth()
+            .pointerInput("swipeQueue_${track.id}") {
+                var dragX = 0f
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragX > 95f) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEnqueueNext()
+                        }
+                        dragX = 0f
+                    },
+                ) { _, dx ->
+                    if (dx > 0f || dragX > 0f) dragX += dx
+                }
+            }
             .appleBounceClick(onClick = onPlay),
         shape = RoundedCornerShape(22.dp),
         accentTint = if (isCurrent) LivelyPalette.EmeraldGlow else null,

@@ -168,8 +168,20 @@ fun LivelyAmbientBackdrop(
     dynamicGlowEnabled: Boolean,
     hazeState: HazeState,
     modifier: Modifier = Modifier,
+    driftingGradient: Boolean = true,
 ) {
     val colors = LocalResolvedTheme.current
+    val infiniteTransition = rememberInfiniteTransition(label = "ambientDrift")
+    val driftPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "driftPhase",
+    )
+    val drift = if (driftingGradient) driftPhase else 0f
     val primaryBloom by animateColorAsState(
         targetValue = if (dynamicGlowEnabled && !artworkUrl.isNullOrBlank()) {
             colors.cyanPrism.copy(alpha = 0.28f)
@@ -224,28 +236,28 @@ fun LivelyAmbientBackdrop(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(primaryBloom, Color.Transparent),
-                    center = Offset(w * 0.16f, h * 0.14f),
+                    center = Offset(w * (0.16f + 0.14f * drift), h * (0.14f + 0.08f * drift)),
                     radius = w * 0.88f,
                 ),
-                center = Offset(w * 0.16f, h * 0.14f),
+                center = Offset(w * (0.16f + 0.14f * drift), h * (0.14f + 0.08f * drift)),
                 radius = w * 0.88f,
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(colors.cyanPrism.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(w * 0.88f, h * 0.38f),
+                    center = Offset(w * (0.88f - 0.16f * drift), h * (0.38f + 0.12f * drift)),
                     radius = w * 0.74f,
                 ),
-                center = Offset(w * 0.88f, h * 0.38f),
+                center = Offset(w * (0.88f - 0.16f * drift), h * (0.38f + 0.12f * drift)),
                 radius = w * 0.74f,
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(secondaryBloom, Color.Transparent),
-                    center = Offset(w * 0.50f, h * 0.88f),
+                    center = Offset(w * (0.50f - 0.12f * drift), h * (0.88f - 0.10f * drift)),
                     radius = w * 0.94f,
                 ),
-                center = Offset(w * 0.50f, h * 0.88f),
+                center = Offset(w * (0.50f - 0.12f * drift), h * (0.88f - 0.10f * drift)),
                 radius = w * 0.94f,
             )
         }
