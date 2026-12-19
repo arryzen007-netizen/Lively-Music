@@ -56,7 +56,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.AppImage)
             packageName = "Lively Music"
-            packageVersion = "1.4.0"
+            packageVersion = "2.1.0"
             vendor = "ryzen"
             description = "App created by ryzen"
             copyright = "App created by ryzen"

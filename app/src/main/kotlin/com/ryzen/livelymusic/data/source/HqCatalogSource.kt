@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
- * Multi-source 320 kbps catalog resolver (AAC 320 kbps + Audius 320 kbps MP3 mirrors),
- * including vast Haryanvi & Punjabi catalogs and smart cross-matching for YouTube/Spotify tracks.
+ * Multi-source 320 kbps catalog resolver (AAC 320 kbps + MP3 320 kbps mirrors),
+ * including vast Haryanvi & Punjabi catalogs and smart cross-matching for imported/video tracks.
  */
 class HqCatalogSource(private val httpClient: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -151,7 +151,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             }
         }
 
-        // Cross-match non-HQ tracks (Spotify import or YouTube videos whose title often contains "Artist - Song")
+        // Cross-match non-HQ tracks (imported playlists or video tracks whose title often contains "Artist - Song")
         val cleanTitle = cleanQueryPart(track.title)
         val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
 
@@ -163,7 +163,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             }
         }
 
-        // Pass 2: cleanTitle alone (handles YouTube channel names like "T-Series" or "White Hill Music")
+        // Pass 2: cleanTitle alone (handles label channel names like "T-Series" or "White Hill Music")
         if (cleanTitle.length >= 3) {
             val pass2 = searchSaavnTracks(cleanTitle, limit = 6)
             findConfidentMatch(track.title, cleanArtist, track.durationMs, pass2)?.let { best ->
@@ -173,7 +173,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             }
         }
 
-        // Pass 3: Audius 320k fallback check for remixes / electronic / indie
+        // Pass 3: Secondary 320k fallback check for remixes / electronic / indie
         val audiusMatches = searchAudiusTracks(cleanTitle, limit = 4)
         val audiusBest = findConfidentMatch(track.title, cleanArtist, track.durationMs, audiusMatches)
         if (audiusBest != null && audiusBest.streamPageUrl.startsWith("audius://")) {

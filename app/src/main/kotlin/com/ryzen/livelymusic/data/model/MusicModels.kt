@@ -41,8 +41,8 @@ enum class AppThemePreset(
     val cardHex: Long,
 ) {
     LIQUID_EMERALD("Liquid Emerald", 0xFF10F5A8, 0xFF38BDF8, 0xFF8B5CF6, 0xFF060913, 0xFF0E1526),
-    APPLE_FROST("iOS Frost Blue", 0xFF5AC8FA, 0xFF0A84FF, 0xFF64D2FF, 0xFF050A14, 0xFF0F192B),
-    RUBY_VELVET("Apple Crimson", 0xFFFF375F, 0xFFFF6482, 0xFFBF5AF2, 0xFF11060C, 0xFF210E19),
+    FROST_BLUE("Frost Blue", 0xFF5AC8FA, 0xFF0A84FF, 0xFF64D2FF, 0xFF050A14, 0xFF0F192B),
+    RUBY_VELVET("Crimson Velvet", 0xFFFF375F, 0xFFFF6482, 0xFFBF5AF2, 0xFF11060C, 0xFF210E19),
     SOLAR_GOLD("Liquid Sunset", 0xFFFFD60A, 0xFFFF9F0A, 0xFFFF453A, 0xFF100B05, 0xFF20170C),
     CYBER_PRISM("Electric Violet", 0xFFBF5AF2, 0xFF5E5CE6, 0xFF32ADE6, 0xFF090614, 0xFF151029),
     MONOCHROME_GLASS("Obsidian Silver", 0xFFF2F2F7, 0xFFA1A1AA, 0xFF636366, 0xFF08090B, 0xFF16181D),
@@ -83,7 +83,7 @@ enum class CacheSizeOption(val label: String, val sizeMb: Int) {
 
 enum class GlassIntensity(val label: String, val blurRadiusDp: Float, val tintAlpha: Float) {
     SUBTLE("Crystal Light", 20f, 0.28f),
-    BALANCED("iOS Liquid", 28f, 0.38f),
+    BALANCED("Liquid Blur", 28f, 0.38f),
     DEEP("Deep Velvet", 36f, 0.52f),
 }
 

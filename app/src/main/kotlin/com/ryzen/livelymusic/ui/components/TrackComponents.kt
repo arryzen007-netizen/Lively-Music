@@ -93,7 +93,7 @@ import com.ryzen.livelymusic.ui.AppDestination
 import com.ryzen.livelymusic.ui.theme.LiquidEqualizerBars
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @Composable
 fun LivelyScreenHeader(
@@ -235,7 +235,7 @@ fun GlassTrackSquareCard(
     LivelyGlassBox(
         modifier = modifier
             .width(160.dp)
-            .appleBounceClick(onClick = onPlay),
+            .springBounceClick(onClick = onPlay),
         shape = RoundedCornerShape(24.dp),
         accentTint = if (isCurrent) LivelyPalette.EmeraldGlow else null,
     ) {
@@ -300,7 +300,7 @@ fun GlassTrackSquareCard(
                         .background(
                             if (isCurrent) LivelyPalette.EmeraldGlow else Color.Black.copy(alpha = 0.72f),
                         )
-                        .appleBounceClick(onClick = onPlay),
+                        .springBounceClick(onClick = onPlay),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isCurrent) {
@@ -415,7 +415,7 @@ fun GlassTrackRow(
                     if (dx > 0f || dragX > 0f) dragX += dx
                 }
             }
-            .appleBounceClick(onClick = onPlay),
+            .springBounceClick(onClick = onPlay),
         shape = RoundedCornerShape(22.dp),
         accentTint = if (isCurrent) LivelyPalette.EmeraldGlow else null,
     ) {
@@ -668,7 +668,7 @@ fun GlassMiniPlayer(
                             },
                         ) { _, dx -> dragX += dx }
                     }
-                    .appleBounceClick(onClick = onOpenPlayer),
+                    .springBounceClick(onClick = onOpenPlayer),
                 shape = RoundedCornerShape(26.dp),
                 useContentLayerBlur = true,
                 accentTint = LivelyPalette.CyanPrism,
@@ -778,7 +778,7 @@ fun GlassMiniPlayer(
 }
 
 /**
- * Apple iOS Liquid Glass Tab Pill Bar with animated sliding selection indicator.
+ * Glass Tab Pill Bar with animated sliding selection indicator.
  */
 @Composable
 fun GlassBottomNavBar(
@@ -813,7 +813,7 @@ fun GlassBottomNavBar(
                 label = "liquidTabPillOffset",
             )
 
-            // Sliding Apple Liquid Glass pill indicator behind active item
+            // Sliding glass pill indicator behind active item
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
@@ -1082,14 +1082,14 @@ fun ImportSpotifyPlaylistDialog(
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                    text = "Import Spotify Playlist",
+                    text = "Import Playlist Link",
                     color = LivelyPalette.TextPrimary,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Paste any public open.spotify.com playlist, album, or track URL (no login needed).",
+                    text = "Paste any public playlist, album, or track URL (no login needed).",
                     color = LivelyPalette.TextSecondary,
                     fontSize = 12.sp,
                 )
@@ -1099,8 +1099,8 @@ fun ImportSpotifyPlaylistDialog(
                     value = urlText,
                     onValueChange = { urlText = it },
                     enabled = !state.isRunning,
-                    label = { Text("Spotify URL or URI") },
-                    placeholder = { Text("https://open.spotify.com/playlist/...", color = LivelyPalette.TextMuted) },
+                    label = { Text("Playlist, Album, or Track URL") },
+                    placeholder = { Text("https://.../playlist/...", color = LivelyPalette.TextMuted) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = LivelyPalette.TextPrimary,

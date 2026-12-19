@@ -51,6 +51,7 @@ class LibraryStore(context: Context) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+        coerceInputValues = true
     }
 
     private var state: PersistedLibraryState = loadState()

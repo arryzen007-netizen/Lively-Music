@@ -158,7 +158,7 @@ private enum class PcSettingsCategory(val title: String, val subtitle: String, v
 
 private enum class PcSettingsSub(val parent: PcSettingsCategory, val title: String, val icon: ImageVector) {
     THEME_PALETTE(PcSettingsCategory.THEME, "Color Themes", Icons.Rounded.ColorLens),
-    THEME_DEPTH(PcSettingsCategory.THEME, "Liquid Glass Depth", Icons.Rounded.Layers),
+    THEME_DEPTH(PcSettingsCategory.THEME, "Glass Blur Depth", Icons.Rounded.Layers),
     THEME_AURA(PcSettingsCategory.THEME, "Dynamic Cover Aura", Icons.Rounded.AutoAwesome),
 
     AUDIO_QUALITY(PcSettingsCategory.AUDIO, "Quality Lock", Icons.Rounded.HighQuality),
@@ -308,7 +308,7 @@ private fun DesktopAppRoot(
                     .padding(14.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Left Liquid Glass Navigation Rail (No "Lively Music" top header banner)
+                // Left Glass Navigation Rail (No "Lively Music" top header banner)
                 DesktopGlassBox(
                     modifier = Modifier
                         .width(210.dp)
@@ -348,7 +348,7 @@ private fun DesktopAppRoot(
                             ) {
                                 Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = colors.emeraldGlow, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Import Spotify", color = colors.emeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Import Playlist", color = colors.emeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Text("App created by ryzen", color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -582,7 +582,7 @@ private fun DesktopAppRoot(
                         }
                     }
 
-                    // Bottom Detached Liquid Glass Player Bar
+                    // Bottom Detached Glass Player Bar
                     if (playerState.currentTrack != null) {
                         val tr = playerState.currentTrack!!
                         DesktopGlassBox(
@@ -717,9 +717,9 @@ private fun DesktopAppRoot(
                 Dialog(onDismissRequest = { if (!spotifyState.isRunning) showSpotifyDialog = false }) {
                     DesktopGlassBox(shape = RoundedCornerShape(26.dp), useContentBlur = true, accentTint = colors.emeraldGlow) {
                         Column(modifier = Modifier.padding(20.dp).width(420.dp)) {
-                            Text("Import Spotify Playlist", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Import Playlist Link", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("Spotify URL") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("Playlist URL") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary), modifier = Modifier.fillMaxWidth())
                             if (spotifyState.isRunning) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text("Matching ${spotifyState.playlistTitle} (${spotifyState.completedCount}/${spotifyState.totalCount})…", color = colors.emeraldGlow, fontSize = 12.sp)
@@ -1022,7 +1022,7 @@ private fun PcNestedSettingsScreen(
                                     if (logoPainter != null) Image(painter = logoPainter, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text("App created by ryzen", color = colors.emeraldGlow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("Version 1.4.0 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
+                                    Text("Version 2.1.0 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }

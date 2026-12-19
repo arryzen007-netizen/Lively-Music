@@ -43,7 +43,7 @@ import com.ryzen.livelymusic.playback.AudioEffectsManager
 import com.ryzen.livelymusic.playback.EqualizerUiState
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @Composable
 fun EqualizerSheetDialog(
@@ -120,7 +120,7 @@ fun EqualizerSheetDialog(
                                 .background(
                                     if (active) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.09f),
                                 )
-                                .appleBounceClick { onSelectPreset(preset) }
+                                .springBounceClick { onSelectPreset(preset) }
                                 .padding(horizontal = 13.dp, vertical = 7.dp),
                         ) {
                             Text(

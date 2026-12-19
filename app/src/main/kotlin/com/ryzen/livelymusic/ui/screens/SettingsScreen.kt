@@ -88,7 +88,7 @@ import com.ryzen.livelymusic.playback.EqualizerUiState
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 private enum class SettingsMainObject(
     val title: String,
@@ -107,7 +107,7 @@ private enum class SettingsSubObject(
     val icon: ImageVector,
 ) {
     THEME_PALETTE(SettingsMainObject.THEME, "Color Themes", Icons.Rounded.ColorLens),
-    THEME_GLASS_DEPTH(SettingsMainObject.THEME, "Liquid Glass Depth", Icons.Rounded.Layers),
+    THEME_GLASS_DEPTH(SettingsMainObject.THEME, "Glass Blur Depth", Icons.Rounded.Layers),
     THEME_ARTWORK_AURA(SettingsMainObject.THEME, "Dynamic Cover Aura", Icons.Rounded.AutoAwesome),
     THEME_PLAYER_APPEARANCE(SettingsMainObject.THEME, "Player Appearance", Icons.Rounded.Visibility),
 
@@ -403,7 +403,7 @@ private fun DrillDownRowCard(
     LivelyGlassBox(
         modifier = Modifier
             .fillMaxWidth()
-            .appleBounceClick(onClick = onClick),
+            .springBounceClick(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         accentTint = accent,
     ) {
@@ -459,7 +459,7 @@ private fun ThemePaletteEditor(
 ) {
     LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Choose Liquid Glass Theme", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Choose Glass Theme", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             AppThemePreset.entries.forEach { preset ->
                 val selected = preset == current
                 Row(
@@ -472,7 +472,7 @@ private fun ThemePaletteEditor(
                             color = if (selected) Color(preset.primaryHex) else Color.White.copy(alpha = 0.15f),
                             shape = RoundedCornerShape(18.dp),
                         )
-                        .appleBounceClick { onSelect(preset) }
+                        .springBounceClick { onSelect(preset) }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -518,7 +518,7 @@ private fun GlassDepthEditor(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .appleBounceClick { onSelect(level) }
+                        .springBounceClick { onSelect(level) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -549,7 +549,7 @@ private fun ArtworkAuraEditor(
                 Text("Dynamic Cover Art Aura", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Blend the playing track's artwork softly beneath every frosted Liquid Glass surface.",
+                    "Blend the playing track's artwork softly beneath every frosted glass surface.",
                     color = LivelyPalette.TextSecondary,
                     fontSize = 12.sp,
                 )
@@ -587,7 +587,7 @@ private fun QualityLockEditor(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-                        .appleBounceClick { onSelect(pref) }
+                        .springBounceClick { onSelect(pref) }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -640,7 +640,7 @@ private fun InlineEqualizerEditor(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (active) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.09f))
-                            .appleBounceClick { onSelectPreset(preset) }
+                            .springBounceClick { onSelectPreset(preset) }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
                     ) {
                         Text(preset, color = if (active) Color(0xFF03140E) else LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -715,7 +715,7 @@ private fun MusicCacheEditor(
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (selected) LivelyPalette.CyanPrism.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
-                            .appleBounceClick { onSelectLimitMb(opt.sizeMb) }
+                            .springBounceClick { onSelectLimitMb(opt.sizeMb) }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -744,7 +744,7 @@ private fun CrossfadeEditor(
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
-                            .appleBounceClick { onSelect(opt.seconds) }
+                            .springBounceClick { onSelect(opt.seconds) }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -898,7 +898,7 @@ private fun SpeedAndQueueEditor(
                             .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (selected) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
-                            .appleBounceClick { onUpdate { it.copy(playbackSpeed = sp.speed) } }
+                            .springBounceClick { onUpdate { it.copy(playbackSpeed = sp.speed) } }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {

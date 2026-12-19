@@ -203,7 +203,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 driftingGradient = playerPrefs.driftingAmbientGradient,
             )
 
-            // 2. Screen content captured for iOS Liquid Glass floating dock & sheets
+            // 2. Screen content captured for floating glass dock & sheets
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -382,7 +382,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 }
             }
 
-            // 4. Floating Apple Liquid Glass Mini-Player + Tab Bar
+            // 4. Floating Glass Mini-Player + Tab Bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -408,7 +408,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                 )
             }
 
-            // 5. Full-screen Apple Liquid Glass Now Playing Player
+            // 5. Full-screen Glass Now Playing Player
             AnimatedVisibility(
                 visible = showFullPlayer && playerState.currentTrack != null,
                 enter = slideInVertically { it },

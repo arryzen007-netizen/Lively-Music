@@ -192,7 +192,7 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                     HomeSection(
                         id = "night_drive",
                         title = "Electronic 320 kbps",
-                        subtitle = "Audius high-bitrate mixes",
+                        subtitle = "High-bitrate electronic mixes",
                         tracks = synth,
                     ),
                 )
@@ -225,10 +225,10 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 .onFailure { lastError = it }
         }
 
-        // 2. If native HTTP(S) YouTube URL exists, extract YouTube / Piped fallbacks too
+        // 2. If native HTTP(S) stream URL exists, extract secondary fallbacks too
         val youtubeUrl = track.streamPageUrl.takeIf { it.startsWith("http") }
             ?: if (candidates.isEmpty()) {
-                // Cross-fallback: find YouTube stream by title+artist if HQ source missed
+                // Cross-fallback: find online stream by title+artist if HQ source missed
                 searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
                     .firstOrNull()?.streamPageUrl
             } else {

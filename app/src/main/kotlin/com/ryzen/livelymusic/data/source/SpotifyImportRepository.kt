@@ -69,13 +69,13 @@ class SpotifyImportRepository(
 
         val html = httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
-                error("Could not load public Spotify $kind (HTTP ${resp.code}). Make sure the link is public.")
+                error("Could not load public $kind (HTTP ${resp.code}). Make sure the link is public.")
             }
             resp.body?.string().orEmpty()
         }
 
         val nextDataJson = extractNextDataJson(html)
-            ?: error("Spotify did not expose public track metadata for this link. Verify the playlist is set to Public.")
+            ?: error("Could not read public track metadata for this link. Verify the playlist is set to Public.")
 
         parseNextDataEntity(nextDataJson, kind)
     }
@@ -107,7 +107,7 @@ class SpotifyImportRepository(
 
     internal fun resolveSpotifyResource(rawInput: String): Pair<String, String> {
         val trimmed = rawInput.trim()
-        require(trimmed.isNotEmpty()) { "Paste a Spotify playlist, album, or track link first." }
+        require(trimmed.isNotEmpty()) { "Paste a public playlist, album, or track link first." }
 
         // Direct URI syntax: spotify:playlist:37i9dQZF1DXcBWIGoYBM5M
         Regex("spotify:(playlist|album|track):([A-Za-z0-9]{10,})").find(trimmed)?.let { m ->
@@ -140,7 +140,7 @@ class SpotifyImportRepository(
                 return m.groupValues[1] to m.groupValues[2]
             }
 
-        error("Unsupported Spotify URL. Paste an open.spotify.com playlist, album, or track link.")
+        error("Unsupported playlist URL. Paste a public playlist, album, or track link.")
     }
 
     internal fun extractNextDataJson(html: String): String? {
@@ -155,14 +155,14 @@ class SpotifyImportRepository(
             ?.get("state")?.jsonObject
             ?.get("data")?.jsonObject
             ?.get("entity")?.jsonObject
-            ?: error("Missing Spotify entity payload.")
+            ?: error("Missing playlist metadata payload.")
 
         val title = entity.stringOrEmpty("name")
             .ifBlank { entity.stringOrEmpty("title") }
-            .ifBlank { "Imported Spotify Mix" }
+            .ifBlank { "Imported Mix" }
         val subtitle = entity.stringOrEmpty("subtitle")
             .replace('\u00A0', ' ')
-            .ifBlank { "Imported from Spotify" }
+            .ifBlank { "Imported from link" }
         val kind = entity.stringOrEmpty("type").ifBlank { fallbackKind }
 
         val seeds = mutableListOf<SpotifyTrackSeed>()
@@ -233,7 +233,7 @@ class SpotifyImportRepository(
             }
             penalty
         }?.copy(
-            // Preserve Spotify artist/title if YouTube uploader was "Topic" or noisy
+            // Preserve original artist/title if uploader name is noisy
             artist = if (seed.artist.isNotBlank() && seed.artist != "Unknown Artist") seed.artist else candidates.first().artist,
         )
     }

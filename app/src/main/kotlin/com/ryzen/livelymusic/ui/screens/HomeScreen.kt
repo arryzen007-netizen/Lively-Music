@@ -57,7 +57,7 @@ import com.ryzen.livelymusic.ui.components.TrackDownloadActionButton
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @Composable
 fun HomeScreen(
@@ -140,7 +140,7 @@ fun HomeScreen(
                         LivelyGlassBox(
                             shape = RoundedCornerShape(999.dp),
                             accentTint = LivelyPalette.EmeraldGlow,
-                            modifier = Modifier.appleBounceClick(onClick = onOpenSpotifyImport),
+                            modifier = Modifier.springBounceClick(onClick = onOpenSpotifyImport),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -154,7 +154,7 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = "Import Spotify",
+                                    text = "Import Playlist",
                                     color = LivelyPalette.EmeraldGlow,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -167,7 +167,7 @@ fun HomeScreen(
                             LivelyGlassBox(
                                 shape = RoundedCornerShape(999.dp),
                                 accentTint = LivelyPalette.CyanPrism,
-                                modifier = Modifier.appleBounceClick {
+                                modifier = Modifier.springBounceClick {
                                     val pool = homeState.sections.flatMap { it.tracks }.ifEmpty { heroTracks }.shuffled()
                                     pool.firstOrNull()?.let { onPlayTrack(it, pool) }
                                 },
@@ -197,7 +197,7 @@ fun HomeScreen(
                         LivelyGlassBox(
                             shape = RoundedCornerShape(999.dp),
                             accentTint = LivelyPalette.VioletAura,
-                            modifier = Modifier.appleBounceClick { onQuickMoodQuery(mood) },
+                            modifier = Modifier.springBounceClick { onQuickMoodQuery(mood) },
                         ) {
                             Text(
                                 text = mood,
@@ -399,7 +399,7 @@ private fun HeroGlassCard(
     LivelyGlassBox(
         modifier = Modifier
             .fillMaxWidth()
-            .appleBounceClick(onClick = onPlay),
+            .springBounceClick(onClick = onPlay),
         shape = RoundedCornerShape(28.dp),
         accentTint = LivelyPalette.EmeraldGlow,
     ) {
@@ -473,7 +473,7 @@ private fun HeroGlassCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(LivelyPalette.EmeraldGlow)
-                                .appleBounceClick(onClick = onPlay)
+                                .springBounceClick(onClick = onPlay)
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {

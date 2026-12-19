@@ -81,7 +81,7 @@ import com.ryzen.livelymusic.ui.components.TrackArtworkThumb
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyGlassSurfaceButton
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @Composable
 fun LibraryScreen(
@@ -153,7 +153,7 @@ fun LibraryScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         LivelyScreenHeader(
             title = "Library",
-            subtitle = "Favorites, Spotify playlists, Replay, offline & device",
+            subtitle = "Favorites, playlists, Replay, offline & device",
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { showReplayDialog = true }) {
@@ -311,7 +311,7 @@ fun LibraryScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    "Import Spotify",
+                                    "Import Playlist",
                                     color = LivelyPalette.EmeraldGlow,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -350,8 +350,8 @@ fun LibraryScreen(
                         EmptyGlassMessage(
                             icon = Icons.Rounded.LibraryMusic,
                             title = "No Playlists Yet",
-                            subtitle = "Import any public Spotify playlist or create your own Liquid Glass mix above.",
-                            actionLabel = "Import from Spotify",
+                            subtitle = "Import any public playlist link or create your own mix above.",
+                            actionLabel = "Import Playlist",
                             onAction = onOpenImportSpotify,
                         )
                     } else {
@@ -363,7 +363,7 @@ fun LibraryScreen(
                                 LivelyGlassBox(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .appleBounceClick { activePlaylistId = pl.id },
+                                        .springBounceClick { activePlaylistId = pl.id },
                                     shape = RoundedCornerShape(22.dp),
                                     accentTint = LivelyPalette.CyanPrism,
                                 ) {
@@ -466,7 +466,7 @@ fun LibraryScreen(
                                 LivelyGlassBox(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .appleBounceClick { onPlayTrack(dl.track, dlTrackList) },
+                                        .springBounceClick { onPlayTrack(dl.track, dlTrackList) },
                                     shape = RoundedCornerShape(22.dp),
                                     accentTint = if (dl.track.id == currentTrackId) LivelyPalette.EmeraldGlow else LivelyPalette.CyanPrism,
                                 ) {

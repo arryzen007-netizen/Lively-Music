@@ -112,7 +112,7 @@ class TrackDownloadManager(
 
         val uri = Uri.parse(candidate.streamUrl)
         val ds = audioCacheManager.dataSourceFactory().createDataSource()
-        val chunkSize = 512 * 1024L // 512 KB range chunks avoid YouTube single-GET 403/throttling
+        val chunkSize = 512 * 1024L // 512 KB range chunks avoid single-GET 403/throttling
         var offset = 0L
         var totalKnown = -1L
 

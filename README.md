@@ -2,29 +2,29 @@
 
 > **App created by ryzen**
 
-> **⚠️ IMPORTANT INSTALL NOTE (`v1.4.0` Android):**  
-> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0`) on your phone before installing **`Lively-Music-v1.4.0.apk`**.
+> **⚠️ IMPORTANT INSTALL NOTE (`v2.1.0` Android):**  
+> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.4.0`) on your phone before installing **`Lively-Music-v2.1.0.apk`**.
 
 ---
 
-## Platforms Included (`v1.4.0`)
+## Platforms Included (`v2.1.0`)
 
-- **Android (`Lively-Music-v1.4.0.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
-- **Windows PC (`Lively-Music-PC-v1.4.0-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
+- **Android (`Lively-Music-v2.1.0.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
+- **Windows PC (`Lively-Music-PC-v2.1.0-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
 
 ---
 
-## Features (`v1.4.0`)
+## Features (`v2.1.0`)
 
-- **Clean Header-Free Apple Liquid Glass UI** — Removed the `"Lively Music"` banner headers; features swipeable Home carousel, double-tap cover art to Like, swipe left/right to skip tracks, swipe up/down mini/full player gestures, animated equalizer bars, and 6 Liquid Glass themes.
+- **Clean Header-Free Glassmorphism UI** — Removed the `"Lively Music"` banner headers; features swipeable Home carousel, double-tap cover art to Like, swipe left/right to skip tracks, swipe up/down mini/full player gestures, animated equalizer bars, and 6 glass themes.
 - **3-Level Nested Settings (`Category → Sub-Setting → Editor`)** — Zero direct editing on main or sub-object pages:
-  - **Theme** → `Color Themes`, `Liquid Glass Depth`, `Dynamic Cover Aura`
-  - **Audio** → `Quality Lock`, `Studio Equalizer`, `Music Stream Cache`
-  - **Playback** → `Crossfade`, `Home Personalization`
-  - **Storage & App** → `Offline App Downloads`, `About` (`App created by ryzen`)
-- **Personalized Home + Vast Haryanvi & Punjabi `320 kbps` Catalogs** — Live Home recommendations dynamically adapt to your most-played artists alongside dedicated **Haryanvi 320 kbps Non-Stop** (`Masoom Sharma`, `Dhanda Nyoliwala`, `Khasa Aala Chahar`, `Sumit Goswami`, `Raju Punjabi`, `Pranjal Dahiya`, `MC Square`), **Punjabi 320 kbps Crown** (`Karan Aujla`, `Diljit Dosanjh`, `Sidhu Moose Wala`, `Shubh`, `AP Dhillon`, `Arjan Dhillon`, `Guru Randhawa`), Global Pop, & Audius Electronic `320 kbps` catalogs.
+  - **Theme** → `Color Themes`, `Glass Blur Depth`, `Dynamic Cover Aura`, `Player Appearance`
+  - **Audio** → `Quality Lock`, `Studio Equalizer`, `Music Stream Cache`, `Playback Audio`
+  - **Playback** → `Crossfade`, `Speed & Queue`, `Home Personalization`
+  - **Storage & App** → `Offline App Downloads`, `Backup & Restore`, `About` (`App created by ryzen`)
+- **Personalized Home + Vast Haryanvi & Punjabi `320 kbps` Catalogs** — Live Home recommendations dynamically adapt to your most-played artists alongside dedicated **Haryanvi 320 kbps Non-Stop** (`Masoom Sharma`, `Dhanda Nyoliwala`, `Khasa Aala Chahar`, `Sumit Goswami`, `Raju Punjabi`, `Pranjal Dahiya`, `MC Square`), **Punjabi 320 kbps Crown** (`Karan Aujla`, `Diljit Dosanjh`, `Sidhu Moose Wala`, `Shubh`, `AP Dhillon`, `Arjan Dhillon`, `Guru Randhawa`), Global Pop, & Electronic `320 kbps` catalogs.
 - **App-Only Offline Downloads** — Chunked Media3/OkHttp range downloads saved inside private app storage (**Library → Offline**).
-- **Spotify Playlist, Album & Track Import** — Paste any public Spotify link without login or API keys.
+- **Public Playlist, Album & Track Link Import** — Paste any public playlist, album, or track link without login or API keys.
 
 ```bash
 # Build Android APK

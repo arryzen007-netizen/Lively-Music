@@ -112,7 +112,7 @@ import com.ryzen.livelymusic.ui.components.TrackDownloadActionButton
 import com.ryzen.livelymusic.ui.theme.LiquidEqualizerBars
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @Composable
 fun NowPlayingOverlay(
@@ -158,7 +158,7 @@ fun NowPlayingOverlay(
         }
     }
 
-    // Apple Music style subtle scale-up while playing
+    // Subtle artwork scale-up while playing
     val artworkScale by animateFloatAsState(
         targetValue = if (playerState.isPlaying) 1.0f else 0.91f,
         animationSpec = spring(
@@ -215,7 +215,7 @@ fun NowPlayingOverlay(
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Apple drag handle
+            // Drag handle
             Box(
                 modifier = Modifier
                     .width(42.dp)
@@ -297,7 +297,7 @@ fun NowPlayingOverlay(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Apple Liquid Glass mode pill: Artwork / Lyrics / Queue
+            // Glass mode pill: Artwork / Lyrics / Queue
             LivelyGlassBox(shape = RoundedCornerShape(999.dp)) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     val modes = listOf(
@@ -313,7 +313,7 @@ fun NowPlayingOverlay(
                                 .background(
                                     if (active) LivelyPalette.EmeraldGlow.copy(alpha = 0.24f) else Color.Transparent,
                                 )
-                                .appleBounceClick { modeTab = idx }
+                                .springBounceClick { modeTab = idx }
                                 .padding(horizontal = 14.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -591,7 +591,7 @@ fun NowPlayingOverlay(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Transport controls inside Apple Liquid Glass capsule
+            // Transport controls inside glass capsule
             LivelyGlassBox(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(30.dp),
@@ -628,7 +628,7 @@ fun NowPlayingOverlay(
                                     colors = listOf(LivelyPalette.EmeraldGlow, LivelyPalette.CyanPrism),
                                 ),
                             )
-                            .appleBounceClick(onClick = onTogglePlayPause),
+                            .springBounceClick(onClick = onTogglePlayPause),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (playerState.isBuffering) {
@@ -782,7 +782,7 @@ private fun SyncedLyricsPanel(
         accentTint = LivelyPalette.VioletAura,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact BitChord-inspired toolbar: timing offset + share lyrics
+            // Compact lyrics toolbar: timing offset + share lyrics
             if (lyrics != null) {
                 Row(
                     modifier = Modifier
@@ -885,7 +885,7 @@ private fun SyncedLyricsPanel(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
-                                        .appleBounceClick { onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L)) }
+                                        .springBounceClick { onSeekTo((line.timeMs - lyricsOffsetMs).coerceAtLeast(0L)) }
                                         .then(blurModifier)
                                         .alpha(lineAlpha)
                                         .padding(vertical = 4.dp, horizontal = 8.dp),
@@ -953,7 +953,7 @@ private fun QueueListPanel(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color.White.copy(alpha = 0.03f))
-                                .appleBounceClick { onPlayTrack(item) }
+                                .springBounceClick { onPlayTrack(item) }
                                 .alpha(0.75f)
                                 .padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1012,7 +1012,7 @@ private fun QueueListPanel(
                             .background(
                                 if (current) LivelyPalette.EmeraldGlow.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f),
                             )
-                            .appleBounceClick { onPlayTrack(item) }
+                            .springBounceClick { onPlayTrack(item) }
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

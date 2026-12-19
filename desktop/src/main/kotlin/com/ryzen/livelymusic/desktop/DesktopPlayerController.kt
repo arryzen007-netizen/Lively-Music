@@ -56,7 +56,7 @@ class DesktopPlayerController(
         val EQ_PRESETS: Map<String, List<Float>> = linkedMapOf(
             "Flat" to listOf(0f, 0f, 0f, 0f, 0f),
             "Bass Boost" to listOf(6.5f, 4.5f, 1.0f, 0f, 1.0f),
-            "Apple Pop" to listOf(2.0f, 4.0f, 3.0f, 1.5f, -1.0f),
+            "Pop Boost" to listOf(2.0f, 4.0f, 3.0f, 1.5f, -1.0f),
             "Electronic" to listOf(5.5f, 3.5f, -1.0f, 3.5f, 5.5f),
             "Rock" to listOf(4.5f, 2.5f, -1.5f, 3.0f, 4.5f),
             "Vocal Clarity" to listOf(-2.5f, -1.0f, 4.5f, 4.0f, 1.5f),

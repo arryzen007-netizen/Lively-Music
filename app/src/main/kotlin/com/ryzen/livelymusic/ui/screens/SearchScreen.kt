@@ -53,7 +53,7 @@ import com.ryzen.livelymusic.ui.components.GlassTrackRow
 import com.ryzen.livelymusic.ui.components.LivelyScreenHeader
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
 import com.ryzen.livelymusic.ui.theme.LivelyPalette
-import com.ryzen.livelymusic.ui.theme.appleBounceClick
+import com.ryzen.livelymusic.ui.theme.springBounceClick
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -153,7 +153,7 @@ fun SearchScreen(
                             .background(
                                 if (selected) LivelyPalette.EmeraldGlow else Color.White.copy(alpha = 0.08f),
                             )
-                            .appleBounceClick { onSelectFilter(filter) }
+                            .springBounceClick { onSelectFilter(filter) }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
                         Text(
@@ -260,7 +260,7 @@ fun SearchScreen(
                                     searchHistory.forEach { term ->
                                         LivelyGlassBox(
                                             shape = RoundedCornerShape(999.dp),
-                                            modifier = Modifier.appleBounceClick { onSubmitSearch(term) },
+                                            modifier = Modifier.springBounceClick { onSubmitSearch(term) },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -301,7 +301,7 @@ fun SearchScreen(
                                     LivelyGlassBox(
                                         shape = RoundedCornerShape(18.dp),
                                         accentTint = LivelyPalette.VioletAura,
-                                        modifier = Modifier.appleBounceClick { onSubmitSearch(tag) },
+                                        modifier = Modifier.springBounceClick { onSubmitSearch(tag) },
                                     ) {
                                         Text(
                                             text = tag,

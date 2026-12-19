@@ -265,10 +265,10 @@ fun LivelyAmbientBackdrop(
 }
 
 /**
- * Apple iOS Liquid Glass container:
+ * Frosted glass container:
  *  - High-radius Haze backdrop blur
  *  - Subtle curved specular inner sheen (top highlight -> clear -> gentle rim)
- *  - Crisp iOS specular white top hairline fading along the edge
+ *  - Crisp specular white top hairline fading along the edge
  */
 @Composable
 fun LivelyGlassBox(
@@ -320,7 +320,7 @@ fun LivelyGlassBox(
         clipped.background(resolvedTint.copy(alpha = 0.74f))
     }
 
-    // Apple iOS Liquid Glass top specular edge + subtle inner surface gloss
+    // Top specular edge + subtle inner surface gloss
     val innerGlassSheen = Brush.verticalGradient(
         colors = listOf(
             Color.White.copy(alpha = 0.14f),
@@ -369,7 +369,7 @@ fun LivelyGlassSurfaceButton(
     )
 }
 
-fun Modifier.appleBounceClick(
+fun Modifier.springBounceClick(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ): Modifier = composed {
