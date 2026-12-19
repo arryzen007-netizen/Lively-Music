@@ -30,12 +30,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Cached
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -43,10 +46,13 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -76,12 +82,16 @@ import com.ryzen.livelymusic.BuildConfig
 import com.ryzen.livelymusic.R
 import com.ryzen.livelymusic.data.model.AppThemePreset
 import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.AudioSourceId
 import com.ryzen.livelymusic.data.model.CacheSizeOption
 import com.ryzen.livelymusic.data.model.CrossfadeOption
 import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
+import com.ryzen.livelymusic.data.model.LyricsSourceId
 import com.ryzen.livelymusic.data.model.PlaybackSpeedOption
 import com.ryzen.livelymusic.data.model.PlayerPreferences
+import com.ryzen.livelymusic.data.model.SourceTestResult
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.formatBytes
 import com.ryzen.livelymusic.playback.AudioEffectsManager
 import com.ryzen.livelymusic.playback.EqualizerUiState
@@ -97,6 +107,7 @@ private enum class SettingsMainObject(
 ) {
     THEME("Theme", "Colors, glass depth & artwork refraction", Icons.Rounded.ColorLens),
     AUDIO("Audio", "Bitrate lock, studio EQ & music cache", Icons.Rounded.GraphicEq),
+    SOURCES("Sources", "Audio priority, lyrics & custom server", Icons.Rounded.Dns),
     PLAYBACK("Playback", "Crossfade & playback home personalization", Icons.Rounded.PlayCircleOutline),
     APP("Storage & App", "Offline songs & app info", Icons.Rounded.Info),
 }
@@ -115,6 +126,10 @@ private enum class SettingsSubObject(
     AUDIO_EQUALIZER(SettingsMainObject.AUDIO, "Studio Equalizer", Icons.Rounded.Equalizer),
     AUDIO_CACHE(SettingsMainObject.AUDIO, "Music Stream Cache", Icons.Rounded.Cached),
     AUDIO_PLAYBACK_DSP(SettingsMainObject.AUDIO, "Playback Audio", Icons.Rounded.GraphicEq),
+
+    SOURCES_AUDIO_ORDER(SettingsMainObject.SOURCES, "Audio Sources Order", Icons.Rounded.Dns),
+    SOURCES_LYRICS(SettingsMainObject.SOURCES, "Lyrics Sources", Icons.Rounded.Lyrics),
+    SOURCES_MATCHING_SERVER(SettingsMainObject.SOURCES, "Matching & Custom Server", Icons.Rounded.Tune),
 
     PLAYBACK_CROSSFADE(SettingsMainObject.PLAYBACK, "Crossfade", Icons.Rounded.Tune),
     PLAYBACK_SPEED_QUEUE(SettingsMainObject.PLAYBACK, "Speed & Queue", Icons.Rounded.Speed),
@@ -137,6 +152,8 @@ fun SettingsScreen(
     eqState: EqualizerUiState,
     homePersonalization: HomePersonalizationConfig,
     playerPrefs: PlayerPreferences = PlayerPreferences(),
+    sourcesConfig: SourcesConfig = SourcesConfig(),
+    sourceTestResults: Map<AudioSourceId, SourceTestResult> = emptyMap(),
     offlineCount: Int,
     offlineBytes: Long,
     backupStatusMsg: String? = null,
@@ -155,6 +172,8 @@ fun SettingsScreen(
     onClearCache: () -> Unit,
     onUpdateHomePersonalization: (HomePersonalizationConfig) -> Unit,
     onUpdatePlayerPrefs: ((PlayerPreferences) -> PlayerPreferences) -> Unit = {},
+    onUpdateSourcesConfig: ((SourcesConfig) -> SourcesConfig) -> Unit = {},
+    onTestAudioSource: (AudioSourceId) -> Unit = {},
     onResetPlaybackStats: () -> Unit,
     onOpenOfflineLibrary: () -> Unit,
     onExportBackup: () -> Unit = {},
@@ -243,6 +262,7 @@ fun SettingsScreen(
                             val summary = when (category) {
                                 SettingsMainObject.THEME -> "${themePreset.label} • ${glassIntensity.label}"
                                 SettingsMainObject.AUDIO -> "${audioQuality.shortBadge} • EQ ${if (eqState.config.enabled) eqState.config.presetName else "Off"}"
+                                SettingsMainObject.SOURCES -> "${sourcesConfig.enabledAudioSources.size} audio • ${sourcesConfig.enabledLyricsSources.size} lyrics"
                                 SettingsMainObject.PLAYBACK -> "Crossfade ${if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"} • Personalized ${if (homePersonalization.enabled) "On" else "Off"}"
                                 SettingsMainObject.APP -> "$offlineCount offline • App created by ryzen"
                             }
@@ -254,6 +274,7 @@ fun SettingsScreen(
                                 accent = when (category) {
                                     SettingsMainObject.THEME -> LivelyPalette.EmeraldGlow
                                     SettingsMainObject.AUDIO -> LivelyPalette.CyanPrism
+                                    SettingsMainObject.SOURCES -> LivelyPalette.EmeraldGlow
                                     SettingsMainObject.PLAYBACK -> LivelyPalette.VioletAura
                                     SettingsMainObject.APP -> LivelyPalette.EmeraldGlow
                                 },
@@ -285,6 +306,9 @@ fun SettingsScreen(
                                     }
                                     if (isEmpty()) append("Standard")
                                 }
+                                SettingsSubObject.SOURCES_AUDIO_ORDER -> "${sourcesConfig.enabledAudioSources.size} active"
+                                SettingsSubObject.SOURCES_LYRICS -> "${sourcesConfig.enabledLyricsSources.size} active"
+                                SettingsSubObject.SOURCES_MATCHING_SERVER -> "±${sourcesConfig.matchToleranceSec}s"
                                 SettingsSubObject.PLAYBACK_CROSSFADE -> if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"
                                 SettingsSubObject.PLAYBACK_SPEED_QUEUE -> "${playerPrefs.playbackSpeed}x • AutoPlay ${if (playerPrefs.autoPlaySimilar) "On" else "Off"}"
                                 SettingsSubObject.PLAYBACK_HOME -> if (homePersonalization.enabled) "Active" else "Off"
@@ -351,6 +375,25 @@ fun SettingsScreen(
                                 SettingsSubObject.AUDIO_PLAYBACK_DSP -> PlaybackAudioDspEditor(
                                     prefs = playerPrefs,
                                     onUpdate = onUpdatePlayerPrefs,
+                                )
+
+                                SettingsSubObject.SOURCES_AUDIO_ORDER -> AudioSourcesOrderEditor(
+                                    config = sourcesConfig,
+                                    testResults = sourceTestResults,
+                                    onUpdate = onUpdateSourcesConfig,
+                                    onTest = onTestAudioSource,
+                                )
+
+                                SettingsSubObject.SOURCES_LYRICS -> LyricsSourcesEditor(
+                                    config = sourcesConfig,
+                                    onUpdate = onUpdateSourcesConfig,
+                                )
+
+                                SettingsSubObject.SOURCES_MATCHING_SERVER -> MatchingAndServerEditor(
+                                    config = sourcesConfig,
+                                    testResult = sourceTestResults[AudioSourceId.CUSTOM_SERVER],
+                                    onUpdate = onUpdateSourcesConfig,
+                                    onTestServer = { onTestAudioSource(AudioSourceId.CUSTOM_SERVER) },
                                 )
 
                                 SettingsSubObject.PLAYBACK_CROSSFADE -> CrossfadeEditor(
@@ -971,6 +1014,224 @@ private fun BackupRestoreEditor(
             }
             if (!statusMessage.isNullOrBlank()) {
                 Text(statusMessage, color = LivelyPalette.EmeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioSourcesOrderEditor(
+    config: SourcesConfig,
+    testResults: Map<AudioSourceId, SourceTestResult>,
+    onUpdate: ((SourcesConfig) -> SourcesConfig) -> Unit,
+    onTest: (AudioSourceId) -> Unit,
+) {
+    val ordered = remember(config.audioOrder) {
+        (config.audioOrder + AudioSourceId.entries).distinct()
+    }
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Sources, tried in this order", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Reorder priority or toggle any zero-login audio source on or off.", color = LivelyPalette.TextSecondary, fontSize = 12.sp)
+            ordered.forEachIndexed { idx, src ->
+                val enabled = src in config.enabledAudioSources
+                val result = testResults[src]
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = if (enabled) 0.08f else 0.03f))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${idx + 1}", color = LivelyPalette.EmeraldGlow, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(20.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(src.label, color = LivelyPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(src.subtitle, color = LivelyPalette.TextSecondary, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = enabled,
+                            onCheckedChange = { checked ->
+                                onUpdate { c ->
+                                    val nextSet = if (checked) c.enabledAudioSources + src else (c.enabledAudioSources - src).ifEmpty { setOf(src) }
+                                    c.copy(enabledAudioSources = nextSet)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03140E), checkedTrackColor = LivelyPalette.EmeraldGlow),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(
+                            onClick = {
+                                if (idx > 0) {
+                                    onUpdate { c ->
+                                        val list = (c.audioOrder + AudioSourceId.entries).distinct().toMutableList()
+                                        val item = list.removeAt(idx)
+                                        list.add(idx - 1, item)
+                                        c.copy(audioOrder = list)
+                                    }
+                                }
+                            },
+                            enabled = idx > 0,
+                            modifier = Modifier.size(30.dp),
+                        ) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = if (idx > 0) LivelyPalette.CyanPrism else LivelyPalette.TextMuted, modifier = Modifier.size(16.dp)) }
+                        IconButton(
+                            onClick = {
+                                if (idx < ordered.lastIndex) {
+                                    onUpdate { c ->
+                                        val list = (c.audioOrder + AudioSourceId.entries).distinct().toMutableList()
+                                        val item = list.removeAt(idx)
+                                        list.add(idx + 1, item)
+                                        c.copy(audioOrder = list)
+                                    }
+                                }
+                            },
+                            enabled = idx < ordered.lastIndex,
+                            modifier = Modifier.size(30.dp),
+                        ) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down", tint = if (idx < ordered.lastIndex) LivelyPalette.CyanPrism else LivelyPalette.TextMuted, modifier = Modifier.size(16.dp)) }
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (result != null) {
+                            Text(
+                                result.message,
+                                color = if (result.ok) LivelyPalette.EmeraldGlow else LivelyPalette.RoseAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        LivelyGlassSurfaceButton(onClick = { onTest(src) }) {
+                            Text("Test", color = LivelyPalette.EmeraldGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsSourcesEditor(
+    config: SourcesConfig,
+    onUpdate: ((SourcesConfig) -> SourcesConfig) -> Unit,
+) {
+    val ordered = remember(config.lyricsOrder) {
+        (config.lyricsOrder + LyricsSourceId.entries).distinct()
+    }
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.VioletAura) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Lyrics Sources", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("Tried in order until matching lyrics are found. Turn all off to disable fetching.", color = LivelyPalette.TextSecondary, fontSize = 12.sp)
+            ordered.forEachIndexed { idx, src ->
+                val enabled = src in config.enabledLyricsSources
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = if (enabled) 0.08f else 0.03f))
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${idx + 1}", color = LivelyPalette.VioletAura, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(src.label, color = LivelyPalette.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(src.subtitle, color = LivelyPalette.TextSecondary, fontSize = 10.sp)
+                    }
+                    if (idx > 0) {
+                        IconButton(
+                            onClick = {
+                                onUpdate { c ->
+                                    val list = (c.lyricsOrder + LyricsSourceId.entries).distinct().toMutableList()
+                                    val item = list.removeAt(idx)
+                                    list.add(idx - 1, item)
+                                    c.copy(lyricsOrder = list)
+                                }
+                            },
+                            modifier = Modifier.size(30.dp),
+                        ) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up", tint = LivelyPalette.CyanPrism, modifier = Modifier.size(16.dp)) }
+                    }
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { checked ->
+                            onUpdate { c ->
+                                c.copy(enabledLyricsSources = if (checked) c.enabledLyricsSources + src else c.enabledLyricsSources - src)
+                            }
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03140E), checkedTrackColor = LivelyPalette.EmeraldGlow),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatchingAndServerEditor(
+    config: SourcesConfig,
+    testResult: SourceTestResult?,
+    onUpdate: ((SourcesConfig) -> SourcesConfig) -> Unit,
+    onTestServer: () -> Unit,
+) {
+    var serverUrlDraft by remember(config.customServerUrl) { mutableStateOf(config.customServerUrl) }
+    var serverLabelDraft by remember(config.customServerLabel) { mutableStateOf(config.customServerLabel) }
+
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.CyanPrism) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Source Matching Tolerance", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Current: ±${config.matchToleranceSec} seconds. Larger accepts more matches; smaller is stricter.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
+            Slider(
+                value = config.matchToleranceSec.toFloat(),
+                onValueChange = { v -> onUpdate { it.copy(matchToleranceSec = v.toInt().coerceIn(2, 25)) } },
+                valueRange = 2f..25f,
+                colors = SliderDefaults.colors(thumbColor = LivelyPalette.EmeraldGlow, activeTrackColor = LivelyPalette.EmeraldGlow),
+            )
+            Text("Shared Music Server (HTTP / WebDAV)", color = LivelyPalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Point to an open LAN or public WebDAV / HTTP audio directory (no login required). Enable \"Shared Music Server\" in Audio Sources Order.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 11.sp,
+            )
+            OutlinedTextField(
+                value = serverLabelDraft,
+                onValueChange = { serverLabelDraft = it },
+                label = { Text("Server label") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = LivelyPalette.TextPrimary, unfocusedTextColor = LivelyPalette.TextPrimary, focusedBorderColor = LivelyPalette.EmeraldGlow),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = serverUrlDraft,
+                onValueChange = { serverUrlDraft = it },
+                label = { Text("Folder URL (e.g. http://192.168.1.10:8080/music)") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = LivelyPalette.TextPrimary, unfocusedTextColor = LivelyPalette.TextPrimary, focusedBorderColor = LivelyPalette.EmeraldGlow),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                LivelyGlassSurfaceButton(
+                    onClick = {
+                        onUpdate {
+                            it.copy(
+                                customServerUrl = serverUrlDraft.trim(),
+                                customServerLabel = serverLabelDraft.trim().ifBlank { "Shared Music Server" },
+                                enabledAudioSources = if (serverUrlDraft.isNotBlank()) it.enabledAudioSources + AudioSourceId.CUSTOM_SERVER else it.enabledAudioSources,
+                            )
+                        }
+                    },
+                    containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.22f),
+                    borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+                ) {
+                    Text("Save", color = LivelyPalette.EmeraldGlow, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp))
+                }
+                LivelyGlassSurfaceButton(onClick = onTestServer) {
+                    Text("Test Folder", color = LivelyPalette.CyanPrism, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+                }
+                if (testResult != null) {
+                    Text(testResult.message, color = if (testResult.ok) LivelyPalette.EmeraldGlow else LivelyPalette.RoseAccent, fontSize = 11.sp)
+                }
             }
         }
     }

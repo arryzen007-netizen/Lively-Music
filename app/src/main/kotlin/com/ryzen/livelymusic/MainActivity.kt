@@ -107,6 +107,8 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
     val equalizerState by viewModel.audioEffectsManager.uiState.collectAsState()
     val homePersonalization by viewModel.libraryStore.homePersonalization.collectAsState()
     val playerPrefs by viewModel.libraryStore.playerPrefs.collectAsState()
+    val sourcesConfig by viewModel.libraryStore.sourcesConfig.collectAsState()
+    val sourceTestResults by viewModel.sourceTestResults.collectAsState()
     val replayStats by viewModel.libraryStore.replayStats.collectAsState()
     val eqUiState = equalizerState
     val downloadProgress by viewModel.downloadManager.activeProgress.collectAsState()
@@ -309,6 +311,8 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         eqState = eqUiState,
                         homePersonalization = homePersonalization,
                         playerPrefs = playerPrefs,
+                        sourcesConfig = sourcesConfig,
+                        sourceTestResults = sourceTestResults,
                         offlineCount = downloadedTracks.size,
                         offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
                         backupStatusMsg = backupStatusMsg,
@@ -327,6 +331,8 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         onClearCache = viewModel::clearAudioCache,
                         onUpdateHomePersonalization = viewModel::updateHomePersonalization,
                         onUpdatePlayerPrefs = viewModel::updatePlayerPreferences,
+                        onUpdateSourcesConfig = viewModel::updateSourcesConfig,
+                        onTestAudioSource = viewModel::testAudioSource,
                         onResetPlaybackStats = viewModel::resetPersonalizationHistory,
                         onOpenOfflineLibrary = {
                             libraryInitialTab = 2

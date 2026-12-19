@@ -53,6 +53,7 @@ data class PlayerUiState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val streamBitrateKbps: Int = 0,
     val streamMimeType: String = "",
+    val streamSourceTag: String = "",
     val isCachedOrOffline: Boolean = false,
     val errorMessage: String? = null,
     val lyrics: LyricsResult? = null,
@@ -309,6 +310,7 @@ class PlaybackController(
                 _uiState.value = _uiState.value.copy(
                     streamBitrateKbps = resolved.bitrateKbps,
                     streamMimeType = resolved.mimeType,
+                    streamSourceTag = resolved.sourceTag,
                     isCachedOrOffline = resolved.isFromCacheOrOffline,
                 )
 
@@ -362,8 +364,8 @@ class PlaybackController(
                 return cachedAudio
             }
         }
-        // 4. Live extraction locked to configured quality tier
-        return onlineSource.resolveAudioStream(track, libraryStore.audioQuality.value)
+        // 4. Live extraction following configured Sources order & quality tier
+        return onlineSource.resolveAudioStream(track, libraryStore.audioQuality.value, libraryStore.sourcesConfig.value)
     }
 
     private fun startFadeIn(mc: MediaController, durationMs: Long) {
@@ -556,7 +558,7 @@ class PlaybackController(
         lyricsJob?.cancel()
         _uiState.value = _uiState.value.copy(lyrics = null, isLoadingLyrics = true)
         lyricsJob = scope.launch {
-            val result = lyricsRepo.fetchLyrics(track)
+            val result = lyricsRepo.fetchLyrics(track, libraryStore.sourcesConfig.value)
             if (_uiState.value.currentTrack?.id == track.id) {
                 _uiState.value = _uiState.value.copy(lyrics = result, isLoadingLyrics = false)
             }
@@ -595,7 +597,7 @@ class PlaybackController(
             preResolvingTrackId = nextTrack.id
             scope.launch {
                 runCatching {
-                    onlineSource.resolveAudioStream(nextTrack, libraryStore.audioQuality.value)
+                    onlineSource.resolveAudioStream(nextTrack, libraryStore.audioQuality.value, libraryStore.sourcesConfig.value)
                 }.onSuccess { res ->
                     preResolvedNext = nextTrack.id to res
                 }

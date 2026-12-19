@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
@@ -129,16 +131,20 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.ryzen.livelymusic.data.model.AppThemePreset
 import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.AudioSourceId
 import com.ryzen.livelymusic.data.model.CacheSizeOption
 import com.ryzen.livelymusic.data.model.CrossfadeOption
 import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
+import com.ryzen.livelymusic.data.model.LyricsSourceId
 import com.ryzen.livelymusic.data.model.PlaybackSpeedOption
 import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.RepeatMode
 import com.ryzen.livelymusic.data.model.ReplayStats
 import com.ryzen.livelymusic.data.model.SleepTimerOption
+import com.ryzen.livelymusic.data.model.SourceTestResult
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import com.ryzen.livelymusic.data.model.UserPlaylist
@@ -175,6 +181,7 @@ private enum class PcNavTab(val label: String, val icon: ImageVector) {
 private enum class PcSettingsCategory(val title: String, val subtitle: String, val icon: ImageVector) {
     THEME("Theme", "Colors, glass depth & cover aura", Icons.Rounded.ColorLens),
     AUDIO("Audio", "320 kbps quality lock, equalizer & cache", Icons.Rounded.GraphicEq),
+    SOURCES("Sources", "Audio priority, lyrics & shared server", Icons.Rounded.Dns),
     PLAYBACK("Playback", "Crossfade & home personalization", Icons.Rounded.PlayCircleOutline),
     APP("Storage & App", "Offline songs & info", Icons.Rounded.Info),
 }
@@ -189,6 +196,10 @@ private enum class PcSettingsSub(val parent: PcSettingsCategory, val title: Stri
     AUDIO_EQ(PcSettingsCategory.AUDIO, "Studio Equalizer", Icons.Rounded.Equalizer),
     AUDIO_CACHE(PcSettingsCategory.AUDIO, "Music Stream Cache", Icons.Rounded.Cached),
     AUDIO_DSP(PcSettingsCategory.AUDIO, "Playback Audio", Icons.Rounded.GraphicEq),
+
+    SOURCES_AUDIO(PcSettingsCategory.SOURCES, "Audio Sources Order", Icons.Rounded.Dns),
+    SOURCES_LYRICS(PcSettingsCategory.SOURCES, "Lyrics Sources", Icons.Rounded.Lyrics),
+    SOURCES_SERVER(PcSettingsCategory.SOURCES, "Matching & Custom Server", Icons.Rounded.Tune),
 
     PLAYBACK_CROSSFADE(PcSettingsCategory.PLAYBACK, "Crossfade", Icons.Rounded.Tune),
     PLAYBACK_SPEED_QUEUE(PcSettingsCategory.PLAYBACK, "Speed & Queue", Icons.Rounded.Speed),
@@ -273,7 +284,9 @@ private fun DesktopAppRoot(
     val eqConfig by store.equalizerConfig.collectAsState()
     val homePersonalization by store.homePersonalization.collectAsState()
     val playerPrefs by store.playerPrefs.collectAsState()
+    val sourcesConfig by store.sourcesConfig.collectAsState()
     val replayStats by store.replayStats.collectAsState()
+    var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -313,7 +326,7 @@ private fun DesktopAppRoot(
         if (q.isBlank()) return
         scope.launch {
             isSearching = true
-            searchResults = runCatching { onlineSource.searchTracks(q, songsOnly = true) }.getOrDefault(emptyList())
+            searchResults = runCatching { onlineSource.searchTracks(q, songsOnly = true, sourcesConfig = store.sourcesConfig.value) }.getOrDefault(emptyList())
             isSearching = false
         }
     }
@@ -623,6 +636,8 @@ private fun DesktopAppRoot(
                                 eqConfig = eqConfig,
                                 homePersonalization = homePersonalization,
                                 playerPrefs = playerPrefs,
+                                sourcesConfig = sourcesConfig,
+                                sourceTestResults = sourceTestResults,
                                 offlineCount = downloadedTracks.size,
                                 offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
                                 backupStatusMsg = backupStatusMsg,
@@ -637,6 +652,13 @@ private fun DesktopAppRoot(
                                 onClearCache = store::clearCache,
                                 onUpdateHome = { store.setHomePersonalization(it); reloadHome() },
                                 onUpdatePrefs = ::updatePrefs,
+                                onUpdateSources = store::updateSourcesConfig,
+                                onTestSource = { src ->
+                                    scope.launch {
+                                        val res = onlineSource.testAudioSource(src, store.sourcesConfig.value)
+                                        sourceTestResults = sourceTestResults + (src to res)
+                                    }
+                                },
                                 onResetHistory = { store.resetPlaybackHistoryStats(); reloadHome() },
                                 onOpenOffline = { librarySubTab = 2; currentTab = PcNavTab.LIBRARY },
                                 onExportBackup = {
@@ -723,6 +745,7 @@ private fun DesktopAppRoot(
                                             if (playerPrefs.showStatsForNerds) {
                                                 val codec = playerState.streamMimeType.substringAfter("/").uppercase()
                                                 if (codec.isNotBlank()) append(" • $codec")
+                                                if (playerState.streamSourceTag.isNotBlank()) append(" • ${playerState.streamSourceTag}")
                                                 if (playerPrefs.playbackSpeed != 1.0f) append(" • ${playerPrefs.playbackSpeed}x")
                                             }
                                             if (playerState.isCachedOrOffline) append(" • OFFLINE")
@@ -1225,6 +1248,8 @@ private fun PcNestedSettingsScreen(
     eqConfig: com.ryzen.livelymusic.data.model.EqualizerConfig,
     homePersonalization: HomePersonalizationConfig,
     playerPrefs: PlayerPreferences,
+    sourcesConfig: SourcesConfig,
+    sourceTestResults: Map<AudioSourceId, SourceTestResult>,
     offlineCount: Int,
     offlineBytes: Long,
     backupStatusMsg: String?,
@@ -1239,6 +1264,8 @@ private fun PcNestedSettingsScreen(
     onClearCache: () -> Unit,
     onUpdateHome: (HomePersonalizationConfig) -> Unit,
     onUpdatePrefs: ((PlayerPreferences) -> PlayerPreferences) -> Unit,
+    onUpdateSources: ((SourcesConfig) -> SourcesConfig) -> Unit,
+    onTestSource: (AudioSourceId) -> Unit,
     onResetHistory: () -> Unit,
     onOpenOffline: () -> Unit,
     onExportBackup: () -> Unit,
@@ -1266,6 +1293,7 @@ private fun PcNestedSettingsScreen(
                         val summary = when (cat) {
                             PcSettingsCategory.THEME -> "${themePreset.label} • ${glassIntensity.label}"
                             PcSettingsCategory.AUDIO -> "${audioQuality.shortBadge} • EQ ${if (eqConfig.enabled) eqConfig.presetName else "Off"}"
+                            PcSettingsCategory.SOURCES -> "${sourcesConfig.enabledAudioSources.size} audio • ${sourcesConfig.enabledLyricsSources.size} lyrics"
                             PcSettingsCategory.PLAYBACK -> "Crossfade ${if (crossfadeSeconds == 0) "Off" else "${crossfadeSeconds}s"}"
                             PcSettingsCategory.APP -> "$offlineCount offline • App created by ryzen"
                         }
@@ -1359,6 +1387,66 @@ private fun PcNestedSettingsScreen(
                                 PcSettingsSub.AUDIO_DSP -> {
                                     Text("On-device audio normalization powered by VLC preamp.", color = colors.textSecondary, fontSize = 12.sp)
                                     Row(verticalAlignment = Alignment.CenterVertically) { Text("Loudness normalization boost", color = colors.textPrimary, modifier = Modifier.weight(1f)); Switch(checked = playerPrefs.loudnessNormalize, onCheckedChange = { c -> onUpdatePrefs { it.copy(loudnessNormalize = c) } }) }
+                                }
+                                PcSettingsSub.SOURCES_AUDIO -> {
+                                    val ordered = (sourcesConfig.audioOrder + AudioSourceId.entries).distinct()
+                                    Text("Sources, tried in this order", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                                    ordered.forEachIndexed { idx, src ->
+                                        val en = src in sourcesConfig.enabledAudioSources
+                                        val res = sourceTestResults[src]
+                                        Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = if (en) 0.08f else 0.03f)).padding(10.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text("${idx + 1}.", color = colors.emeraldGlow, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(src.label, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                    Text(src.subtitle, color = colors.textSecondary, fontSize = 11.sp)
+                                                }
+                                                if (idx > 0) IconButton(onClick = { onUpdateSources { c -> val l = (c.audioOrder + AudioSourceId.entries).distinct().toMutableList(); val x = l.removeAt(idx); l.add(idx - 1, x); c.copy(audioOrder = l) } }) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", tint = colors.cyanPrism) }
+                                                if (idx < ordered.lastIndex) IconButton(onClick = { onUpdateSources { c -> val l = (c.audioOrder + AudioSourceId.entries).distinct().toMutableList(); val x = l.removeAt(idx); l.add(idx + 1, x); c.copy(audioOrder = l) } }) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Down", tint = colors.cyanPrism) }
+                                                Switch(checked = en, onCheckedChange = { ch -> onUpdateSources { c -> val s = if (ch) c.enabledAudioSources + src else (c.enabledAudioSources - src).ifEmpty { setOf(src) }; c.copy(enabledAudioSources = s) } })
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                DesktopGlassPillButton(onClick = { onTestSource(src) }) { Text("Test", color = colors.emeraldGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) }
+                                                if (res != null) Text(res.message, color = if (res.ok) colors.emeraldGlow else colors.roseAccent, fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                PcSettingsSub.SOURCES_LYRICS -> {
+                                    val ordered = (sourcesConfig.lyricsOrder + LyricsSourceId.entries).distinct()
+                                    Text("Lyrics sources, tried in this order", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                                    ordered.forEachIndexed { idx, src ->
+                                        val en = src in sourcesConfig.enabledLyricsSources
+                                        Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = if (en) 0.08f else 0.03f)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${idx + 1}.", color = colors.violetAura, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(src.label, color = colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                Text(src.subtitle, color = colors.textSecondary, fontSize = 11.sp)
+                                            }
+                                            if (idx > 0) IconButton(onClick = { onUpdateSources { c -> val l = (c.lyricsOrder + LyricsSourceId.entries).distinct().toMutableList(); val x = l.removeAt(idx); l.add(idx - 1, x); c.copy(lyricsOrder = l) } }) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", tint = colors.cyanPrism) }
+                                            Switch(checked = en, onCheckedChange = { ch -> onUpdateSources { c -> c.copy(enabledLyricsSources = if (ch) c.enabledLyricsSources + src else c.enabledLyricsSources - src) } })
+                                        }
+                                    }
+                                }
+                                PcSettingsSub.SOURCES_SERVER -> {
+                                    var urlDraft by remember(sourcesConfig.customServerUrl) { mutableStateOf(sourcesConfig.customServerUrl) }
+                                    var labelDraft by remember(sourcesConfig.customServerLabel) { mutableStateOf(sourcesConfig.customServerLabel) }
+                                    Text("Duration matching tolerance: ±${sourcesConfig.matchToleranceSec}s", color = colors.textPrimary, fontWeight = FontWeight.SemiBold)
+                                    Slider(value = sourcesConfig.matchToleranceSec.toFloat(), onValueChange = { v -> onUpdateSources { it.copy(matchToleranceSec = v.toInt().coerceIn(2, 25)) } }, valueRange = 2f..25f)
+                                    Text("Shared Music Server (HTTP / WebDAV, no login)", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(value = labelDraft, onValueChange = { labelDraft = it }, label = { Text("Server label") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary), modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(value = urlDraft, onValueChange = { urlDraft = it }, label = { Text("Folder URL (e.g. http://192.168.1.10:8080/music)") }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = colors.textPrimary, unfocusedTextColor = colors.textPrimary), modifier = Modifier.fillMaxWidth())
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        DesktopGlassPillButton(onClick = { onUpdateSources { it.copy(customServerUrl = urlDraft.trim(), customServerLabel = labelDraft.trim().ifBlank { "Shared Music Server" }, enabledAudioSources = if (urlDraft.isNotBlank()) it.enabledAudioSources + AudioSourceId.CUSTOM_SERVER else it.enabledAudioSources) } }) {
+                                            Text("Save", color = colors.emeraldGlow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                        }
+                                        DesktopGlassPillButton(onClick = { onTestSource(AudioSourceId.CUSTOM_SERVER) }) {
+                                            Text("Test Folder", color = colors.cyanPrism, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                        }
+                                        sourceTestResults[AudioSourceId.CUSTOM_SERVER]?.let { res ->
+                                            Text(res.message, color = if (res.ok) colors.emeraldGlow else colors.roseAccent, fontSize = 11.sp)
+                                        }
+                                    }
                                 }
                                 PcSettingsSub.PLAYBACK_CROSSFADE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     CrossfadeOption.entries.forEach { c ->

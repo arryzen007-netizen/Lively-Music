@@ -8,10 +8,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ryzen.livelymusic.LivelyMusicApp
+import com.ryzen.livelymusic.data.model.AudioSourceId
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
 import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.SearchFilter
+import com.ryzen.livelymusic.data.model.SourceTestResult
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.source.SpotifyImportProgress
 import kotlinx.coroutines.Job
@@ -69,6 +72,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _spotifyImportState = MutableStateFlow(SpotifyImportProgress())
     val spotifyImportState: StateFlow<SpotifyImportProgress> = _spotifyImportState.asStateFlow()
 
+    private val _sourceTestResults = MutableStateFlow<Map<AudioSourceId, SourceTestResult>>(emptyMap())
+    val sourceTestResults: StateFlow<Map<AudioSourceId, SourceTestResult>> = _sourceTestResults.asStateFlow()
+
     private var searchJob: Job? = null
     private var importJob: Job? = null
 
@@ -116,6 +122,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         audioEffectsManager.setLoudnessNormalization(prefs.loudnessNormalize)
     }
 
+    fun updateSourcesConfig(transform: (SourcesConfig) -> SourcesConfig) {
+        libraryStore.updateSourcesConfig(transform)
+    }
+
+    fun testAudioSource(sourceId: AudioSourceId) {
+        viewModelScope.launch {
+            val res = onlineSource.testAudioSource(sourceId, libraryStore.sourcesConfig.value)
+            _sourceTestResults.value = _sourceTestResults.value + (sourceId to res)
+        }
+    }
+
     fun updateSearchQuery(query: String) {
         _searchState.value = _searchState.value.copy(query = query)
         if (_searchState.value.filter == SearchFilter.LOCAL) {
@@ -153,7 +170,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 error = null,
             )
             runCatching {
-                onlineSource.searchTracks(clean, songsOnly = filter == SearchFilter.SONGS)
+                onlineSource.searchTracks(
+                    clean,
+                    songsOnly = filter == SearchFilter.SONGS,
+                    sourcesConfig = libraryStore.sourcesConfig.value,
+                )
             }.onSuccess { list ->
                 _searchState.value = _searchState.value.copy(
                     results = list,

@@ -5,9 +5,12 @@
 package com.ryzen.livelymusic.data.source
 
 import com.ryzen.livelymusic.data.model.AudioQualityPref
+import com.ryzen.livelymusic.data.model.AudioSourceId
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.HomeSection
 import com.ryzen.livelymusic.data.model.ResolvedAudio
+import com.ryzen.livelymusic.data.model.SourceTestResult
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import kotlinx.coroutines.Dispatchers
@@ -19,8 +22,10 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.kiosk.KioskInfo
@@ -40,29 +45,40 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
         "https://pipedapi.tokhmi.xyz",
     )
 
-    suspend fun searchTracks(query: String, songsOnly: Boolean = true): List<Track> = coroutineScope {
+    suspend fun searchTracks(
+        query: String,
+        songsOnly: Boolean = true,
+        sourcesConfig: SourcesConfig = SourcesConfig(),
+    ): List<Track> = coroutineScope {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return@coroutineScope emptyList()
 
-        val hqDeferred = async(Dispatchers.IO) {
-            if (songsOnly) hqCatalog.searchSaavnTracks(trimmed, limit = 12) else emptyList()
-        }
-        val audiusDeferred = async(Dispatchers.IO) {
-            if (songsOnly) hqCatalog.searchAudiusTracks(trimmed, limit = 6) else emptyList()
-        }
-        val ytDeferred = async(Dispatchers.IO) {
-            searchYouTubeOnly(trimmed, songsOnly)
-        }
+        val activeOrder = sourcesConfig.audioOrder.filter { it in sourcesConfig.enabledAudioSources }
+            .ifEmpty { AudioSourceId.entries.filter { it != AudioSourceId.CUSTOM_SERVER } }
 
-        val hq = hqDeferred.await()
-        val yt = ytDeferred.await()
-        val audius = audiusDeferred.await()
+        val batches = activeOrder.map { sourceId ->
+            async(Dispatchers.IO) {
+                runCatching {
+                    when (sourceId) {
+                        AudioSourceId.HQ_PRIMARY -> if (songsOnly) hqCatalog.searchSaavnTracks(trimmed, limit = 12) else emptyList()
+                        AudioSourceId.HQ_ELECTRONIC -> if (songsOnly) hqCatalog.searchAudiusTracks(trimmed, limit = 6) else emptyList()
+                        AudioSourceId.VIDEO_STREAM -> searchYouTubeOnly(trimmed, songsOnly)
+                        AudioSourceId.CUSTOM_SERVER -> {
+                            val url = sourcesConfig.customServerUrl.trim()
+                            if (url.isBlank()) emptyList()
+                            else listCustomServerTracks(url, sourcesConfig.customServerLabel)
+                                .filter { it.title.contains(trimmed, ignoreCase = true) || it.artist.contains(trimmed, ignoreCase = true) }
+                        }
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }.map { it.await() }
 
         val seenKeys = mutableSetOf<String>()
         buildList {
-            (hq + yt + audius).forEach { track ->
+            batches.flatten().forEach { track ->
                 val dedupeKey = "${track.title.lowercase().take(28)}|${track.artist.lowercase().take(16)}"
-                if (seenKeys.add(dedupeKey) || track.id.startsWith("hq:")) {
+                if (seenKeys.add(dedupeKey) || track.id.startsWith("hq:") || track.id.startsWith("srv:")) {
                     add(track)
                 }
             }
@@ -203,87 +219,130 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
     suspend fun resolveAudioStream(
         track: Track,
         quality: AudioQualityPref,
-    ): ResolvedAudio = resolveCandidateStreams(track, quality).firstOrNull()
+        sourcesConfig: SourcesConfig = SourcesConfig(),
+    ): ResolvedAudio = resolveCandidateStreams(track, quality, sourcesConfig).firstOrNull()
         ?: error("Unable to resolve stream for ${track.title}")
 
     suspend fun resolveCandidateStreams(
         track: Track,
         quality: AudioQualityPref,
+        sourcesConfig: SourcesConfig = SourcesConfig(),
     ): List<ResolvedAudio> = withContext(Dispatchers.IO) {
-        val candidates = mutableListOf<ResolvedAudio>()
-        var lastError: Throwable? = null
-
-        // 1. Resolve from 320 kbps HQ catalog (direct or auto cross-matched by title + artist)
-        val shouldCheckHq = track.id.startsWith("hq:") ||
-            track.streamPageUrl.startsWith("audius://") ||
-            quality == AudioQualityPref.HIGH ||
-            quality == AudioQualityPref.HIGH_256
-
-        if (shouldCheckHq) {
-            runCatching { hqCatalog.resolveStreamsForTrack(track, quality) }
-                .onSuccess { hqList -> candidates.addAll(hqList) }
-                .onFailure { lastError = it }
+        if (track.id.startsWith("srv:") && track.streamPageUrl.startsWith("http")) {
+            return@withContext listOf(
+                ResolvedAudio(
+                    streamUrl = track.streamPageUrl,
+                    mimeType = guessAudioMime(track.streamPageUrl),
+                    bitrateKbps = 320,
+                    sourceTag = "SERVER",
+                ),
+            )
         }
 
-        // 2. If native HTTP(S) stream URL exists, extract secondary fallbacks too
-        val youtubeUrl = track.streamPageUrl.takeIf { it.startsWith("http") }
-            ?: if (candidates.isEmpty()) {
-                // Cross-fallback: find online stream by title+artist if HQ source missed
-                searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
-                    .firstOrNull()?.streamPageUrl
-            } else {
-                null
-            }
+        val candidates = mutableListOf<ResolvedAudio>()
+        var lastError: Throwable? = null
+        val activeOrder = sourcesConfig.audioOrder.filter { it in sourcesConfig.enabledAudioSources }
+            .ifEmpty { AudioSourceId.entries.filter { it != AudioSourceId.CUSTOM_SERVER } }
+        val tolSec = sourcesConfig.matchToleranceSec.coerceIn(2, 30)
 
-        if (!youtubeUrl.isNullOrBlank()) {
-            val extractorResult = runCatching {
-                val info = StreamInfo.getInfo(ServiceList.YouTube, youtubeUrl)
-                val usableStreams = info.audioStreams
-                    .filter { it.isUrl && !it.content.isNullOrBlank() }
-                    .filter { stream ->
-                        val fmt = stream.format
-                        fmt == MediaFormat.M4A || fmt == MediaFormat.WEBMA || fmt == MediaFormat.WEBMA_OPUS || fmt == MediaFormat.MP3
+        for (sourceId in activeOrder) {
+            when (sourceId) {
+                AudioSourceId.HQ_PRIMARY -> {
+                    val shouldCheck = track.id.startsWith("hq:") ||
+                        quality == AudioQualityPref.HIGH ||
+                        quality == AudioQualityPref.HIGH_256
+                    if (shouldCheck) {
+                        runCatching { hqCatalog.resolvePrimaryCatalogStreams(track, quality, tolSec) }
+                            .onSuccess { candidates.addAll(it) }
+                            .onFailure { lastError = it }
                     }
-                    .ifEmpty { info.audioStreams.filter { it.isUrl && !it.content.isNullOrBlank() } }
-
-                val related = info.relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-                    .mapNotNull { it.toTrackOrNull() }
-                    .take(15)
-
-                val primary = selectStreamByQuality(usableStreams, quality)
-                val ordered = buildList {
-                    if (primary != null) add(primary)
-                    addAll(
-                        usableStreams
-                            .filter { it.content != primary?.content }
-                            .sortedByDescending { it.averageBitrate.coerceAtLeast(it.bitrate / 1000) },
-                    )
                 }
-
-                ordered.forEachIndexed { idx, stream ->
-                    val br = stream.averageBitrate.coerceAtLeast(stream.bitrate / 1000)
-                    candidates.add(
-                        ResolvedAudio(
-                            streamUrl = stream.content,
-                            mimeType = stream.format?.mimeType ?: "audio/mp4",
-                            bitrateKbps = br,
-                            relatedTracks = if (idx == 0) related else emptyList(),
-                        ),
-                    )
+                AudioSourceId.HQ_ELECTRONIC -> {
+                    if (track.streamPageUrl.startsWith("audius://") || candidates.isEmpty()) {
+                        runCatching { hqCatalog.resolveElectronicStreams(track, tolSec) }
+                            .onSuccess { candidates.addAll(it) }
+                            .onFailure { lastError = it }
+                    }
                 }
-            }
-            if (extractorResult.isFailure && lastError == null) {
-                lastError = extractorResult.exceptionOrNull()
-            }
+                AudioSourceId.VIDEO_STREAM -> {
+                    val videoUrl = track.streamPageUrl.takeIf { it.startsWith("http") }
+                        ?: if (candidates.isEmpty()) {
+                            searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
+                                .firstOrNull()?.streamPageUrl
+                        } else null
 
-            if (candidates.none { it.bitrateKbps >= 128 }) {
-                val videoId = extractYouTubeId(youtubeUrl) ?: track.id.removePrefix("yt:")
-                for (instance in pipedInstances) {
-                    val piped = runCatching { fetchFromPiped(instance, videoId, quality) }.getOrNull()
-                    if (piped != null) {
-                        candidates.add(piped)
-                        break
+                    if (!videoUrl.isNullOrBlank()) {
+                        val extractorResult = runCatching {
+                            val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+                            val usableStreams = info.audioStreams
+                                .filter { it.isUrl && !it.content.isNullOrBlank() }
+                                .filter { stream ->
+                                    val fmt = stream.format
+                                    fmt == MediaFormat.M4A || fmt == MediaFormat.WEBMA || fmt == MediaFormat.WEBMA_OPUS || fmt == MediaFormat.MP3
+                                }
+                                .ifEmpty { info.audioStreams.filter { it.isUrl && !it.content.isNullOrBlank() } }
+
+                            val related = info.relatedItems
+                                .filterIsInstance<StreamInfoItem>()
+                                .mapNotNull { it.toTrackOrNull() }
+                                .take(15)
+
+                            val primary = selectStreamByQuality(usableStreams, quality)
+                            val ordered = buildList {
+                                if (primary != null) add(primary)
+                                addAll(
+                                    usableStreams
+                                        .filter { it.content != primary?.content }
+                                        .sortedByDescending { it.averageBitrate.coerceAtLeast(it.bitrate / 1000) },
+                                )
+                            }
+
+                            ordered.forEachIndexed { idx, stream ->
+                                val br = stream.averageBitrate.coerceAtLeast(stream.bitrate / 1000)
+                                candidates.add(
+                                    ResolvedAudio(
+                                        streamUrl = stream.content,
+                                        mimeType = stream.format?.mimeType ?: "audio/mp4",
+                                        bitrateKbps = br,
+                                        relatedTracks = if (idx == 0) related else emptyList(),
+                                        sourceTag = "STREAM",
+                                    ),
+                                )
+                            }
+                        }
+                        if (extractorResult.isFailure && lastError == null) {
+                            lastError = extractorResult.exceptionOrNull()
+                        }
+
+                        if (candidates.none { it.bitrateKbps >= 128 }) {
+                            val videoId = extractYouTubeId(videoUrl) ?: track.id.removePrefix("yt:")
+                            for (instance in pipedInstances) {
+                                val piped = runCatching { fetchFromPiped(instance, videoId, quality) }.getOrNull()
+                                if (piped != null) {
+                                    candidates.add(piped.copy(sourceTag = "STREAM"))
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                AudioSourceId.CUSTOM_SERVER -> {
+                    val url = sourcesConfig.customServerUrl.trim()
+                    if (url.isNotBlank() && candidates.isEmpty()) {
+                        val srvMatch = runCatching {
+                            listCustomServerTracks(url, sourcesConfig.customServerLabel)
+                                .firstOrNull { it.title.contains(track.title.take(18), ignoreCase = true) }
+                        }.getOrNull()
+                        if (srvMatch != null) {
+                            candidates.add(
+                                ResolvedAudio(
+                                    streamUrl = srvMatch.streamPageUrl,
+                                    mimeType = guessAudioMime(srvMatch.streamPageUrl),
+                                    bitrateKbps = 320,
+                                    sourceTag = "SERVER",
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -293,6 +352,131 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
             throw lastError ?: IllegalStateException("Unable to resolve stream for ${track.title}")
         }
         candidates
+    }
+
+    suspend fun listCustomServerTracks(
+        rawServerUrl: String,
+        serverLabel: String = "Shared Music Server",
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val base = rawServerUrl.trim().trimEnd('/')
+        if (!base.startsWith("http://") && !base.startsWith("https://")) return@withContext emptyList()
+        val audioExts = setOf("mp3", "m4a", "flac", "wav", "ogg", "opus", "aac")
+
+        // Try WebDAV PROPFIND first (works for Nextcloud / open WebDAV folders)
+        val webdavTracks = runCatching {
+            val body = """<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/></d:prop></d:propfind>"""
+                .toRequestBody("application/xml".toMediaType())
+            val req = Request.Builder()
+                .url("$base/")
+                .method("PROPFIND", body)
+                .header("Depth", "1")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val xml = resp.body?.string().orEmpty()
+                val hrefRegex = Regex("<(?:[a-zA-Z0-9]+:)?href>([^<]+)</(?:[a-zA-Z0-9]+:)?href>", RegexOption.IGNORE_CASE)
+                val origin = base.substringBefore("/", missingDelimiterValue = base).let {
+                    val m = Regex("^(https?://[^/]+)").find(base)
+                    m?.groupValues?.get(1) ?: base
+                }
+                hrefRegex.findAll(xml).mapNotNull { match ->
+                    val rawHref = match.groupValues[1].trim()
+                    val decoded = runCatching { java.net.URLDecoder.decode(rawHref, "UTF-8") }.getOrDefault(rawHref)
+                    val ext = decoded.substringAfterLast('.', "").lowercase()
+                    if (ext !in audioExts) return@mapNotNull null
+                    val fullUrl = when {
+                        rawHref.startsWith("http") -> rawHref
+                        rawHref.startsWith("/") -> "$origin$rawHref"
+                        else -> "$base/$rawHref"
+                    }
+                    val fileName = decoded.substringAfterLast('/').substringBeforeLast('.')
+                    Track(
+                        id = "srv:${fullUrl.hashCode()}",
+                        title = fileName.replace('_', ' ').replace('-', ' ').trim().ifBlank { "Server Track" },
+                        artist = serverLabel.ifBlank { "Shared Music Server" },
+                        album = "Network Folder",
+                        streamPageUrl = fullUrl,
+                        source = TrackSource.ONLINE,
+                    )
+                }.toList()
+            }
+        }.getOrDefault(emptyList())
+        if (webdavTracks.isNotEmpty()) return@withContext webdavTracks
+
+        // Fallback: plain HTTP directory index (<a href="...">)
+        runCatching {
+            val req = Request.Builder().url("$base/").build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching emptyList()
+                val html = resp.body?.string().orEmpty()
+                val linkRegex = Regex("href=[\"']([^\"'#?]+)[\"']", RegexOption.IGNORE_CASE)
+                val origin = Regex("^(https?://[^/]+)").find(base)?.groupValues?.get(1) ?: base
+                linkRegex.findAll(html).mapNotNull { match ->
+                    val rawHref = match.groupValues[1].trim()
+                    val decoded = runCatching { java.net.URLDecoder.decode(rawHref, "UTF-8") }.getOrDefault(rawHref)
+                    val ext = decoded.substringAfterLast('.', "").lowercase()
+                    if (ext !in audioExts) return@mapNotNull null
+                    val fullUrl = when {
+                        rawHref.startsWith("http") -> rawHref
+                        rawHref.startsWith("/") -> "$origin$rawHref"
+                        else -> "$base/$rawHref"
+                    }
+                    val fileName = decoded.substringAfterLast('/').substringBeforeLast('.')
+                    Track(
+                        id = "srv:${fullUrl.hashCode()}",
+                        title = fileName.replace('_', ' ').trim().ifBlank { "Server Track" },
+                        artist = serverLabel.ifBlank { "Shared Music Server" },
+                        album = "Network Folder",
+                        streamPageUrl = fullUrl,
+                        source = TrackSource.ONLINE,
+                    )
+                }.distinctBy { it.id }.take(120).toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun testAudioSource(
+        sourceId: AudioSourceId,
+        sourcesConfig: SourcesConfig,
+    ): SourceTestResult = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        runCatching {
+            when (sourceId) {
+                AudioSourceId.HQ_PRIMARY -> {
+                    val res = hqCatalog.searchSaavnTracks("test", limit = 1)
+                    val ms = System.currentTimeMillis() - start
+                    SourceTestResult(sourceId, res.isNotEmpty(), ms, if (res.isNotEmpty()) "${ms} ms • Ready" else "Empty response")
+                }
+                AudioSourceId.HQ_ELECTRONIC -> {
+                    val res = hqCatalog.searchAudiusTracks("electronic", limit = 1)
+                    val ms = System.currentTimeMillis() - start
+                    SourceTestResult(sourceId, res.isNotEmpty(), ms, if (res.isNotEmpty()) "${ms} ms • Ready" else "Empty response")
+                }
+                AudioSourceId.VIDEO_STREAM -> {
+                    val res = searchYouTubeOnly("music", songsOnly = true)
+                    val ms = System.currentTimeMillis() - start
+                    SourceTestResult(sourceId, res.isNotEmpty(), ms, if (res.isNotEmpty()) "${ms} ms • Ready" else "Unavailable")
+                }
+                AudioSourceId.CUSTOM_SERVER -> {
+                    val url = sourcesConfig.customServerUrl.trim()
+                    if (url.isBlank()) return@runCatching SourceTestResult(sourceId, false, 0L, "No server URL set")
+                    val tracks = listCustomServerTracks(url, sourcesConfig.customServerLabel)
+                    val ms = System.currentTimeMillis() - start
+                    SourceTestResult(sourceId, tracks.isNotEmpty(), ms, if (tracks.isNotEmpty()) "${ms} ms • ${tracks.size} file(s)" else "No audio files found")
+                }
+            }
+        }.getOrElse { err ->
+            val ms = System.currentTimeMillis() - start
+            SourceTestResult(sourceId, false, ms, err.localizedMessage?.take(48) ?: "Failed")
+        }
+    }
+
+    private fun guessAudioMime(url: String): String = when (url.substringAfterLast('.', "").lowercase().substringBefore('?')) {
+        "flac" -> "audio/flac"
+        "mp3" -> "audio/mpeg"
+        "ogg", "opus" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        else -> "audio/mp4"
     }
 
     private fun selectStreamByQuality(

@@ -42,6 +42,7 @@ data class DesktopPlayerState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val streamBitrateKbps: Int = 0,
     val streamMimeType: String = "",
+    val streamSourceTag: String = "",
     val isCachedOrOffline: Boolean = false,
     val lyrics: LyricsResult? = null,
     val isLoadingLyrics: Boolean = false,
@@ -321,6 +322,7 @@ class DesktopPlayerController(
                 _uiState.value = _uiState.value.copy(
                     streamBitrateKbps = resolved.bitrateKbps,
                     streamMimeType = resolved.mimeType,
+                    streamSourceTag = resolved.sourceTag,
                     isCachedOrOffline = resolved.isFromCacheOrOffline,
                     isBuffering = false,
                 )
@@ -362,7 +364,7 @@ class DesktopPlayerController(
                 isFromCacheOrOffline = true,
             )
         }
-        val candidates = onlineSource.resolveCandidateStreams(track, store.audioQuality.value)
+        val candidates = onlineSource.resolveCandidateStreams(track, store.audioQuality.value, store.sourcesConfig.value)
         val picked = candidates.first()
         downloader.cacheTrackInBackground(track, picked)
         return picked
@@ -511,7 +513,7 @@ class DesktopPlayerController(
         lyricsJob?.cancel()
         _uiState.value = _uiState.value.copy(lyrics = null, isLoadingLyrics = true)
         lyricsJob = scope.launch {
-            val res = lyricsRepo.fetchLyrics(track)
+            val res = lyricsRepo.fetchLyrics(track, store.sourcesConfig.value)
             if (_uiState.value.currentTrack?.id == track.id) {
                 _uiState.value = _uiState.value.copy(lyrics = res, isLoadingLyrics = false)
             }

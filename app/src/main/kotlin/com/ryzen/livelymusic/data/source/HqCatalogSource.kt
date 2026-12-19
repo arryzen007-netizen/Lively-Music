@@ -123,21 +123,11 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun resolveStreamsForTrack(
+    suspend fun resolvePrimaryCatalogStreams(
         track: Track,
         quality: AudioQualityPref,
+        matchToleranceSec: Int = 8,
     ): List<ResolvedAudio> = withContext(Dispatchers.IO) {
-        if (track.streamPageUrl.startsWith("audius://")) {
-            val id = track.streamPageUrl.removePrefix("audius://")
-            return@withContext listOf(
-                ResolvedAudio(
-                    streamUrl = "https://discoveryprovider.audius.co/v1/tracks/$id/stream?app_name=LivelyMusic",
-                    mimeType = "audio/mpeg",
-                    bitrateKbps = 320,
-                ),
-            )
-        }
-
         if (track.id.startsWith("hq:")) {
             val cached = streamCache[track.id]
             if (!cached.isNullOrEmpty()) {
@@ -150,44 +140,70 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
                 return@withContext rankStreamsByQuality(streams, quality)
             }
         }
-
-        // Cross-match non-HQ tracks (imported playlists or video tracks whose title often contains "Artist - Song")
         val cleanTitle = cleanQueryPart(track.title)
         val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
 
-        // Pass 1: cleanTitle + cleanArtist
         val pass1 = searchSaavnTracks("$cleanTitle $cleanArtist".trim(), limit = 6)
-        findConfidentMatch(track.title, cleanArtist, track.durationMs, pass1)?.let { best ->
+        findConfidentMatch(track.title, cleanArtist, track.durationMs, pass1, matchToleranceSec)?.let { best ->
             streamCache[best.id]?.let { tiers ->
                 return@withContext rankStreamsByQuality(tiers, quality)
             }
         }
-
-        // Pass 2: cleanTitle alone (handles label channel names like "T-Series" or "White Hill Music")
         if (cleanTitle.length >= 3) {
             val pass2 = searchSaavnTracks(cleanTitle, limit = 6)
-            findConfidentMatch(track.title, cleanArtist, track.durationMs, pass2)?.let { best ->
+            findConfidentMatch(track.title, cleanArtist, track.durationMs, pass2, matchToleranceSec)?.let { best ->
                 streamCache[best.id]?.let { tiers ->
                     return@withContext rankStreamsByQuality(tiers, quality)
                 }
             }
         }
+        emptyList()
+    }
 
-        // Pass 3: Secondary 320k fallback check for remixes / electronic / indie
-        val audiusMatches = searchAudiusTracks(cleanTitle, limit = 4)
-        val audiusBest = findConfidentMatch(track.title, cleanArtist, track.durationMs, audiusMatches)
-        if (audiusBest != null && audiusBest.streamPageUrl.startsWith("audius://")) {
-            val id = audiusBest.streamPageUrl.removePrefix("audius://")
+    suspend fun resolveElectronicStreams(
+        track: Track,
+        matchToleranceSec: Int = 8,
+    ): List<ResolvedAudio> = withContext(Dispatchers.IO) {
+        if (track.streamPageUrl.startsWith("audius://")) {
+            val id = track.streamPageUrl.removePrefix("audius://")
             return@withContext listOf(
                 ResolvedAudio(
                     streamUrl = "https://discoveryprovider.audius.co/v1/tracks/$id/stream?app_name=LivelyMusic",
                     mimeType = "audio/mpeg",
                     bitrateKbps = 320,
+                    sourceTag = "HQ-2",
                 ),
             )
         }
-
+        val cleanTitle = cleanQueryPart(track.title)
+        val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
+        val matches = searchAudiusTracks(cleanTitle, limit = 4)
+        val best = findConfidentMatch(track.title, cleanArtist, track.durationMs, matches, matchToleranceSec)
+        if (best != null && best.streamPageUrl.startsWith("audius://")) {
+            val id = best.streamPageUrl.removePrefix("audius://")
+            return@withContext listOf(
+                ResolvedAudio(
+                    streamUrl = "https://discoveryprovider.audius.co/v1/tracks/$id/stream?app_name=LivelyMusic",
+                    mimeType = "audio/mpeg",
+                    bitrateKbps = 320,
+                    sourceTag = "HQ-2",
+                ),
+            )
+        }
         emptyList()
+    }
+
+    suspend fun resolveStreamsForTrack(
+        track: Track,
+        quality: AudioQualityPref,
+        matchToleranceSec: Int = 8,
+    ): List<ResolvedAudio> = withContext(Dispatchers.IO) {
+        if (track.streamPageUrl.startsWith("audius://")) {
+            return@withContext resolveElectronicStreams(track, matchToleranceSec)
+        }
+        val primary = resolvePrimaryCatalogStreams(track, quality, matchToleranceSec)
+        if (primary.isNotEmpty()) return@withContext primary
+        resolveElectronicStreams(track, matchToleranceSec)
     }
 
     private fun findConfidentMatch(
@@ -195,11 +211,13 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
         cleanArtist: String,
         targetDurationMs: Long,
         candidates: List<Track>,
+        matchToleranceSec: Int = 8,
     ): Track? {
         if (candidates.isEmpty()) return null
         val sourceNorm = normalizeWords(cleanQueryPart(rawSourceTitle))
         val sourceTokens = sourceNorm.split(" ").filter { it.length >= 2 }.toSet()
         val aNorm = normalizeWords(cleanArtist)
+        val toleranceMs = (matchToleranceSec.coerceIn(2, 30) * 1000L)
 
         return candidates.firstOrNull { cand ->
             val cTitle = normalizeWords(cleanQueryPart(cand.title))
@@ -220,7 +238,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             } || (aNorm.isNotBlank() && cArtist.contains(aNorm))
 
             val durationClose = targetDurationMs <= 0L || cand.durationMs <= 0L ||
-                abs(cand.durationMs - targetDurationMs) <= 22_000L
+                abs(cand.durationMs - targetDurationMs) <= toleranceMs
 
             (artistInSourceOrUploader && durationClose) ||
                 (cTitle == sourceNorm && durationClose)
@@ -245,6 +263,7 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
                 streamUrl = url,
                 mimeType = "audio/mp4",
                 bitrateKbps = kbps,
+                sourceTag = "HQ-1",
             )
         }
     }

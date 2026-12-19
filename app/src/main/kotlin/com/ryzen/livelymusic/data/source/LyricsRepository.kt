@@ -6,6 +6,8 @@ package com.ryzen.livelymusic.data.source
 
 import com.ryzen.livelymusic.data.model.LyricsLine
 import com.ryzen.livelymusic.data.model.LyricsResult
+import com.ryzen.livelymusic.data.model.LyricsSourceId
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,12 +26,35 @@ class LyricsRepository(private val httpClient: OkHttpClient) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsResult>?): Boolean = size > 40
     }
 
-    suspend fun fetchLyrics(track: Track): LyricsResult? = withContext(Dispatchers.IO) {
-        cache[track.id]?.let { return@withContext it }
+    suspend fun fetchLyrics(
+        track: Track,
+        sourcesConfig: SourcesConfig = SourcesConfig(),
+    ): LyricsResult? = withContext(Dispatchers.IO) {
+        val activeSources = sourcesConfig.lyricsOrder.filter { it in sourcesConfig.enabledLyricsSources }
+        if (activeSources.isEmpty()) return@withContext null
+
+        val cacheKey = "${track.id}|${activeSources.joinToString(",")}"
+        cache[cacheKey]?.let { return@withContext it }
 
         val cleanTitle = cleanSongTitle(track.title)
         val cleanArtist = cleanArtistName(track.artist)
 
+        var result: LyricsResult? = null
+        for (source in activeSources) {
+            result = when (source) {
+                LyricsSourceId.SYNCED_DB -> fetchFromSyncedDb(track, cleanTitle, cleanArtist)
+                LyricsSourceId.PUBLIC_MIRROR -> fetchFromPublicMirror(cleanTitle, cleanArtist)
+            }
+            if (result != null) break
+        }
+
+        if (result != null) {
+            synchronized(cache) { cache[cacheKey] = result }
+        }
+        result
+    }
+
+    private fun fetchFromSyncedDb(track: Track, cleanTitle: String, cleanArtist: String): LyricsResult? {
         val exact = runCatching {
             val builder = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
                 .addQueryParameter("track_name", cleanTitle)
@@ -40,7 +65,7 @@ class LyricsRepository(private val httpClient: OkHttpClient) {
             executeLyricsObject(builder.build().toString())
         }.getOrNull()
 
-        val result = exact ?: runCatching {
+        return exact ?: runCatching {
             val q = "$cleanTitle $cleanArtist".trim()
             val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
                 .addQueryParameter("q", q)
@@ -48,11 +73,26 @@ class LyricsRepository(private val httpClient: OkHttpClient) {
                 .toString()
             executeLyricsSearch(url)
         }.getOrNull()
+    }
 
-        if (result != null) {
-            synchronized(cache) { cache[track.id] = result }
-        }
-        result
+    private fun fetchFromPublicMirror(cleanTitle: String, cleanArtist: String): LyricsResult? {
+        if (cleanTitle.isBlank() || cleanArtist.isBlank()) return null
+        return runCatching {
+            val encArtist = java.net.URLEncoder.encode(cleanArtist, "UTF-8").replace("+", "%20")
+            val encTitle = java.net.URLEncoder.encode(cleanTitle, "UTF-8").replace("+", "%20")
+            val url = "https://api.lyrics.ovh/v1/$encArtist/$encTitle"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "LivelyMusic/2.1.0 (ryzen)")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.body?.string() ?: return@runCatching null
+                val text = json.parseToJsonElement(body).jsonObject["lyrics"]?.jsonPrimitive?.content.orEmpty().trim()
+                if (text.isBlank()) null
+                else LyricsResult(plainLyrics = text, trackTitle = cleanTitle, artistName = cleanArtist)
+            }
+        }.getOrNull()
     }
 
     private fun executeLyricsObject(url: String): LyricsResult? {

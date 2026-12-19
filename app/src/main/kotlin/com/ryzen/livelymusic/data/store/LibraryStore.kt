@@ -14,6 +14,7 @@ import com.ryzen.livelymusic.data.model.GlassIntensity
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
 import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.ReplayStats
+import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.UserPlaylist
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,7 @@ private data class PersistedLibraryState(
     val equalizerConfig: EqualizerConfig = EqualizerConfig(),
     val homePersonalization: HomePersonalizationConfig = HomePersonalizationConfig(),
     val playerPrefs: PlayerPreferences = PlayerPreferences(),
+    val sourcesConfig: SourcesConfig = SourcesConfig(),
 )
 
 class LibraryStore(context: Context) {
@@ -100,6 +102,9 @@ class LibraryStore(context: Context) {
 
     private val _playerPrefs = MutableStateFlow(state.playerPrefs)
     val playerPrefs: StateFlow<PlayerPreferences> = _playerPrefs.asStateFlow()
+
+    private val _sourcesConfig = MutableStateFlow(state.sourcesConfig)
+    val sourcesConfig: StateFlow<SourcesConfig> = _sourcesConfig.asStateFlow()
 
     private val _replayStats = MutableStateFlow(buildReplayStats(state))
     val replayStats: StateFlow<ReplayStats> = _replayStats.asStateFlow()
@@ -328,6 +333,16 @@ class LibraryStore(context: Context) {
     }
 
     @Synchronized
+    fun setSourcesConfig(config: SourcesConfig) {
+        commit(state.copy(sourcesConfig = config))
+    }
+
+    @Synchronized
+    fun updateSourcesConfig(transform: (SourcesConfig) -> SourcesConfig) {
+        commit(state.copy(sourcesConfig = transform(state.sourcesConfig)))
+    }
+
+    @Synchronized
     fun exportBackupJson(): String {
         val exportable = state.copy(downloadedTracks = emptyList())
         return json.encodeToString(exportable)
@@ -359,6 +374,7 @@ class LibraryStore(context: Context) {
                 equalizerConfig = imported.equalizerConfig,
                 homePersonalization = imported.homePersonalization,
                 playerPrefs = imported.playerPrefs,
+                sourcesConfig = imported.sourcesConfig,
             ),
         )
         "Imported ${imported.playlists.size} playlist(s) & ${imported.likedIds.size} liked track(s)"
@@ -419,6 +435,7 @@ class LibraryStore(context: Context) {
         _equalizerConfig.value = normalized.equalizerConfig
         _homePersonalization.value = normalized.homePersonalization
         _playerPrefs.value = normalized.playerPrefs
+        _sourcesConfig.value = normalized.sourcesConfig
         _replayStats.value = buildReplayStats(normalized)
         _likedIdSet.value = normalized.likedIds.toSet()
     }

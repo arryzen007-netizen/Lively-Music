@@ -186,12 +186,49 @@ data class UserPlaylist(
     val pinned: Boolean = false,
 )
 
+@Serializable
+enum class AudioSourceId(val label: String, val subtitle: String, val shortTag: String) {
+    HQ_PRIMARY("Primary 320 kbps Catalog", "High-bitrate AAC catalog & mirrors", "HQ-1"),
+    HQ_ELECTRONIC("Electronic & Indie 320k", "Independent high-bitrate MP3 mirror", "HQ-2"),
+    VIDEO_STREAM("Online Video Streams", "Adaptive stream extraction & fallbacks", "STREAM"),
+    CUSTOM_SERVER("Shared Music Server", "HTTP / WebDAV folder without login", "SERVER"),
+}
+
+@Serializable
+enum class LyricsSourceId(val label: String, val subtitle: String) {
+    SYNCED_DB("Synced Lyrics Database", "Timestamped line-by-line & plain lyrics"),
+    PUBLIC_MIRROR("Public Lyrics Mirror", "Plain-text fallback lyrics catalog"),
+}
+
+@Serializable
+data class SourcesConfig(
+    val audioOrder: List<AudioSourceId> = AudioSourceId.entries,
+    val enabledAudioSources: Set<AudioSourceId> = setOf(
+        AudioSourceId.HQ_PRIMARY,
+        AudioSourceId.HQ_ELECTRONIC,
+        AudioSourceId.VIDEO_STREAM,
+    ),
+    val matchToleranceSec: Int = 8,
+    val lyricsOrder: List<LyricsSourceId> = LyricsSourceId.entries,
+    val enabledLyricsSources: Set<LyricsSourceId> = LyricsSourceId.entries.toSet(),
+    val customServerUrl: String = "",
+    val customServerLabel: String = "Shared Music Server",
+)
+
+data class SourceTestResult(
+    val sourceId: AudioSourceId,
+    val ok: Boolean,
+    val latencyMs: Long = 0L,
+    val message: String = "",
+)
+
 data class ResolvedAudio(
     val streamUrl: String,
     val mimeType: String,
     val bitrateKbps: Int,
     val relatedTracks: List<Track> = emptyList(),
     val isFromCacheOrOffline: Boolean = false,
+    val sourceTag: String = "",
 )
 
 fun formatDurationMs(ms: Long): String {

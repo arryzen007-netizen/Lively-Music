@@ -260,6 +260,7 @@ fun NowPlayingOverlay(
                             if (playerPrefs.showStatsForNerds) {
                                 val codec = playerState.streamMimeType.substringAfter("/").uppercase()
                                 if (codec.isNotBlank()) append(" • $codec")
+                                if (playerState.streamSourceTag.isNotBlank()) append(" • ${playerState.streamSourceTag}")
                                 if (playerPrefs.playbackSpeed != 1.0f) append(" • ${playerPrefs.playbackSpeed}x")
                                 if (playerPrefs.skipSilence) append(" • SKIP-SIL")
                             }
