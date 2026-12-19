@@ -8,6 +8,7 @@ import com.ryzen.livelymusic.data.model.EqualizerConfig
 import com.ryzen.livelymusic.data.model.LyricsResult
 import com.ryzen.livelymusic.data.model.RepeatMode
 import com.ryzen.livelymusic.data.model.ResolvedAudio
+import com.ryzen.livelymusic.data.model.SleepTimerOption
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import com.ryzen.livelymusic.data.source.LyricsRepository
@@ -31,6 +32,7 @@ import java.io.File
 data class DesktopPlayerState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),
+    val queueHistory: List<Track> = emptyList(),
     val currentIndex: Int = -1,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
@@ -39,11 +41,15 @@ data class DesktopPlayerState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val streamBitrateKbps: Int = 0,
+    val streamMimeType: String = "",
     val isCachedOrOffline: Boolean = false,
     val lyrics: LyricsResult? = null,
     val isLoadingLyrics: Boolean = false,
     val errorMessage: String? = null,
     val vlcAvailable: Boolean = true,
+    val sleepOption: SleepTimerOption = SleepTimerOption.OFF,
+    val sleepRemainingMs: Long = 0L,
+    val isLoadingRadio: Boolean = false,
 )
 
 class DesktopPlayerController(
@@ -79,7 +85,11 @@ class DesktopPlayerController(
     private var progressJob: Job? = null
     private var lyricsJob: Job? = null
     private var fadeJob: Job? = null
+    private var sleepJob: Job? = null
     private var crossfadeTriggeredForId: String? = null
+    private val sessionPlayedIds = mutableSetOf<String>()
+    private var accumulatedListenMs: Long = 0L
+    private var lastPollTimestampMs: Long = 0L
 
     init {
         initVlcEngine()
@@ -158,22 +168,125 @@ class DesktopPlayerController(
         _uiState.value = cur.copy(queue = list, currentIndex = list.indexOfFirst { it.id == cur.currentTrack.id })
     }
 
+    fun removeFromQueue(index: Int) {
+        val cur = _uiState.value
+        if (index !in cur.queue.indices || index == cur.currentIndex) return
+        val list = cur.queue.toMutableList()
+        list.removeAt(index)
+        val newIdx = cur.currentTrack?.let { ct -> list.indexOfFirst { it.id == ct.id } } ?: -1
+        _uiState.value = cur.copy(queue = list, currentIndex = newIdx)
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val cur = _uiState.value
+        if (fromIndex !in cur.queue.indices || toIndex !in cur.queue.indices || fromIndex == toIndex) return
+        val list = cur.queue.toMutableList()
+        val item = list.removeAt(fromIndex)
+        list.add(toIndex, item)
+        val newIdx = cur.currentTrack?.let { ct -> list.indexOfFirst { it.id == ct.id } } ?: -1
+        _uiState.value = cur.copy(queue = list, currentIndex = newIdx)
+    }
+
+    fun clearUpcomingQueue() {
+        val cur = _uiState.value
+        val track = cur.currentTrack ?: return
+        _uiState.value = cur.copy(queue = listOf(track), currentIndex = 0)
+    }
+
+    fun startRadioFromTrack(track: Track) {
+        scope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingRadio = true)
+            val query = "${track.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty()} ${track.title.take(20)}".trim()
+            runCatching { onlineSource.searchTracks(query, songsOnly = true) }
+                .onSuccess { results ->
+                    val fresh = results.filterNot { it.id == track.id }.take(20)
+                    if (fresh.isNotEmpty()) {
+                        if (_uiState.value.currentTrack?.id == track.id) {
+                            _uiState.value = _uiState.value.copy(queue = listOf(track) + fresh, currentIndex = 0, isLoadingRadio = false)
+                        } else {
+                            _uiState.value = _uiState.value.copy(isLoadingRadio = false)
+                            playTrack(track, listOf(track) + fresh)
+                        }
+                    } else {
+                        _uiState.value = _uiState.value.copy(isLoadingRadio = false)
+                    }
+                }
+                .onFailure { _uiState.value = _uiState.value.copy(isLoadingRadio = false) }
+        }
+    }
+
+    fun applyPlaybackPreferences() {
+        val prefs = store.playerPrefs.value
+        runCatching { activeDeck()?.controls()?.setRate(prefs.playbackSpeed.coerceIn(0.5f, 2.0f)) }
+        applyEqualizerConfig(store.equalizerConfig.value)
+    }
+
+    fun setSleepTimer(option: SleepTimerOption) {
+        sleepJob?.cancel()
+        runCatching { activeDeck()?.audio()?.setVolume(100) }
+        if (option == SleepTimerOption.OFF) {
+            _uiState.value = _uiState.value.copy(sleepOption = SleepTimerOption.OFF, sleepRemainingMs = 0L)
+            return
+        }
+        if (option == SleepTimerOption.END_OF_TRACK) {
+            val rem = (_uiState.value.durationMs - _uiState.value.positionMs).coerceAtLeast(0L)
+            _uiState.value = _uiState.value.copy(sleepOption = option, sleepRemainingMs = rem)
+            return
+        }
+        var remaining = option.minutes * 60_000L
+        _uiState.value = _uiState.value.copy(sleepOption = option, sleepRemainingMs = remaining)
+        sleepJob = scope.launch {
+            while (remaining > 0L && isActive) {
+                delay(1_000L)
+                remaining = (remaining - 1_000L).coerceAtLeast(0L)
+                _uiState.value = _uiState.value.copy(sleepRemainingMs = remaining)
+                if (store.playerPrefs.value.sleepFadeOut && remaining in 1L..30_000L) {
+                    val vol = ((remaining.toFloat() / 30_000f) * 100f).toInt().coerceIn(4, 100)
+                    runCatching { activeDeck()?.audio()?.setVolume(vol) }
+                }
+            }
+            if (isActive) {
+                runCatching { activeDeck()?.controls()?.pause() }
+                runCatching { activeDeck()?.audio()?.setVolume(100) }
+                _uiState.value = _uiState.value.copy(sleepOption = SleepTimerOption.OFF, sleepRemainingMs = 0L)
+            }
+        }
+    }
+
+    private fun flushListenDuration() {
+        if (accumulatedListenMs >= 2_000L) {
+            val toFlush = accumulatedListenMs
+            accumulatedListenMs = 0L
+            store.recordListenDuration(toFlush)
+        }
+    }
+
     private fun startIndex(index: Int, queue: List<Track>, crossfade: Boolean) {
         if (index !in queue.indices) return
         val track = queue[index]
+        val prev = _uiState.value.currentTrack
+        val updatedHistory = if (prev != null && prev.id != track.id) {
+            (listOf(prev) + _uiState.value.queueHistory.filterNot { it.id == prev.id }).take(25)
+        } else {
+            _uiState.value.queueHistory
+        }
         val crossfadeMs = if (crossfade) store.crossfadeSeconds.value * 1000L else 0L
         playJob?.cancel()
         crossfadeTriggeredForId = null
+        flushListenDuration()
+        sessionPlayedIds.add(track.id)
 
         _uiState.value = _uiState.value.copy(
             currentTrack = track,
             queue = queue,
+            queueHistory = updatedHistory,
             currentIndex = index,
             isBuffering = true,
             positionMs = 0L,
             durationMs = track.durationMs,
             errorMessage = null,
             streamBitrateKbps = 0,
+            streamMimeType = "",
             isCachedOrOffline = false,
         )
         store.recordPlayed(track)
@@ -207,9 +320,11 @@ class DesktopPlayerController(
 
                 _uiState.value = _uiState.value.copy(
                     streamBitrateKbps = resolved.bitrateKbps,
+                    streamMimeType = resolved.mimeType,
                     isCachedOrOffline = resolved.isFromCacheOrOffline,
                     isBuffering = false,
                 )
+                runCatching { activeDeck()?.controls()?.setRate(store.playerPrefs.value.playbackSpeed.coerceIn(0.5f, 2.0f)) }
                 startProgressLoop()
             }.onFailure { err ->
                 _uiState.value = _uiState.value.copy(
@@ -312,8 +427,11 @@ class DesktopPlayerController(
     fun applyEqualizerConfig(cfg: EqualizerConfig) {
         store.setEqualizerConfig(cfg)
         val eq = vlcEqualizer ?: return
+        val normalizeBoost = if (store.playerPrefs.value.loudnessNormalize) 3.5f else 0f
+        val shouldAttach = cfg.enabled || normalizeBoost > 0f
         runCatching {
             val bandCount = eq.bandCount()
+            eq.setPreamp(normalizeBoost)
             for (b in 0 until bandCount) {
                 val mappedIdx = ((b.toFloat() / bandCount.coerceAtLeast(1)) * cfg.bandLevelsDb.size.coerceAtLeast(1)).toInt()
                     .coerceIn(0, (cfg.bandLevelsDb.size - 1).coerceAtLeast(0))
@@ -321,14 +439,17 @@ class DesktopPlayerController(
                 val bassExtra = if (cfg.enabled && b <= 1) (cfg.bassBoostStrength / 1000f) * 8f else 0f
                 eq.setAmp(b, (db + bassExtra).coerceIn(-20f, 20f))
             }
-            activeDeck()?.let { applyEqualizerToDeck(it) }
+            activeDeck()?.let { deck ->
+                if (shouldAttach) deck.audio().setEqualizer(vlcEqualizer) else deck.audio().setEqualizer(null)
+            }
         }
     }
 
     private fun applyEqualizerToDeck(deck: MediaPlayer) {
         val cfg = store.equalizerConfig.value
+        val shouldAttach = cfg.enabled || store.playerPrefs.value.loudnessNormalize
         runCatching {
-            if (cfg.enabled) {
+            if (shouldAttach) {
                 deck.audio().setEqualizer(vlcEqualizer)
             } else {
                 deck.audio().setEqualizer(null)
@@ -340,8 +461,14 @@ class DesktopPlayerController(
         val s = _uiState.value
         if (s.queue.isEmpty()) return null
         if (s.repeatMode == RepeatMode.ONE) return s.currentIndex
+        val noRepeat = store.playerPrefs.value.noRepeatSession
         return when {
-            s.shuffleEnabled && s.queue.size > 1 -> s.queue.indices.filterNot { it == s.currentIndex }.random()
+            s.shuffleEnabled && s.queue.size > 1 -> {
+                val unplayed = if (noRepeat) {
+                    s.queue.indices.filter { it != s.currentIndex && s.queue[it].id !in sessionPlayedIds }
+                } else emptyList()
+                unplayed.ifEmpty { s.queue.indices.filterNot { it == s.currentIndex } }.random()
+            }
             s.currentIndex + 1 < s.queue.size -> s.currentIndex + 1
             s.repeatMode == RepeatMode.ALL -> 0
             else -> null
@@ -349,9 +476,35 @@ class DesktopPlayerController(
     }
 
     private fun handleTrackEnded() {
+        val s = _uiState.value
+        if (s.sleepOption == SleepTimerOption.END_OF_TRACK) {
+            runCatching { activeDeck()?.controls()?.pause() }
+            runCatching { activeDeck()?.audio()?.setVolume(100) }
+            _uiState.value = s.copy(isPlaying = false, sleepOption = SleepTimerOption.OFF, sleepRemainingMs = 0L)
+            return
+        }
         val next = resolveNextIndex()
-        if (next != null) startIndex(next, _uiState.value.queue, crossfade = false)
-        else _uiState.value = _uiState.value.copy(isPlaying = false, positionMs = _uiState.value.durationMs)
+        if (next != null) {
+            startIndex(next, s.queue, crossfade = false)
+        } else if (store.playerPrefs.value.autoPlaySimilar && s.currentTrack != null) {
+            scope.launch {
+                val seed = s.currentTrack
+                val noRepeat = store.playerPrefs.value.noRepeatSession
+                val q = seed.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty().ifBlank { seed.title }
+                val fresh = runCatching { onlineSource.searchTracks(q, songsOnly = true) }
+                    .getOrDefault(emptyList())
+                    .filter { it.id != seed.id && (!noRepeat || it.id !in sessionPlayedIds) }
+                    .take(12)
+                if (fresh.isNotEmpty()) {
+                    val curQ = _uiState.value.queue
+                    startIndex(curQ.size, curQ + fresh, crossfade = false)
+                } else {
+                    _uiState.value = _uiState.value.copy(isPlaying = false, positionMs = _uiState.value.durationMs)
+                }
+            }
+        } else {
+            _uiState.value = s.copy(isPlaying = false, positionMs = s.durationMs)
+        }
     }
 
     private fun loadLyrics(track: Track) {
@@ -374,7 +527,16 @@ class DesktopPlayerController(
                     val pos = d.status().time().coerceAtLeast(0L)
                     val len = d.status().length().takeIf { it > 0L } ?: _uiState.value.durationMs
                     val playing = d.status().isPlaying
-                    _uiState.value = _uiState.value.copy(positionMs = pos, durationMs = len, isPlaying = playing)
+                    val now = System.currentTimeMillis()
+                    if (playing && lastPollTimestampMs > 0L) {
+                        accumulatedListenMs += (now - lastPollTimestampMs).coerceIn(0L, 1_500L)
+                        if (accumulatedListenMs >= 10_000L) flushListenDuration()
+                    }
+                    lastPollTimestampMs = now
+                    val sleepRem = if (_uiState.value.sleepOption == SleepTimerOption.END_OF_TRACK) {
+                        (len - pos).coerceAtLeast(0L)
+                    } else _uiState.value.sleepRemainingMs
+                    _uiState.value = _uiState.value.copy(positionMs = pos, durationMs = len, isPlaying = playing, sleepRemainingMs = sleepRem)
 
                     val crossfadeMs = store.crossfadeSeconds.value * 1000L
                     val cur = _uiState.value.currentTrack
@@ -392,7 +554,8 @@ class DesktopPlayerController(
     }
 
     fun shutdown() {
-        progressJob?.cancel(); fadeJob?.cancel(); playJob?.cancel(); lyricsJob?.cancel()
+        flushListenDuration()
+        progressJob?.cancel(); fadeJob?.cancel(); playJob?.cancel(); lyricsJob?.cancel(); sleepJob?.cancel()
         runCatching { deckA?.release() }
         runCatching { deckB?.release() }
         runCatching { factory?.release() }

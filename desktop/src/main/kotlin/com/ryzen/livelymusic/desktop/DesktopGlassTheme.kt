@@ -153,8 +153,19 @@ fun DesktopAmbientBackdrop(
     artworkUrl: String?,
     dynamicGlow: Boolean,
     hazeState: HazeState,
+    driftingGradient: Boolean = true,
 ) {
     val colors = LocalDesktopColors.current
+    val infiniteTransition = rememberInfiniteTransition()
+    val driftPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 12_000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+    )
+    val drift = if (driftingGradient) driftPhase else 0f
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -193,28 +204,28 @@ fun DesktopAmbientBackdrop(
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(colors.emeraldGlow.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(w * 0.16f, h * 0.18f),
+                    center = Offset(w * (0.16f + 0.14f * drift), h * (0.18f + 0.08f * drift)),
                     radius = w * 0.55f,
                 ),
-                center = Offset(w * 0.16f, h * 0.18f),
+                center = Offset(w * (0.16f + 0.14f * drift), h * (0.18f + 0.08f * drift)),
                 radius = w * 0.55f,
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(colors.cyanPrism.copy(alpha = 0.16f), Color.Transparent),
-                    center = Offset(w * 0.84f, h * 0.34f),
+                    center = Offset(w * (0.84f - 0.16f * drift), h * (0.34f + 0.12f * drift)),
                     radius = w * 0.52f,
                 ),
-                center = Offset(w * 0.84f, h * 0.34f),
+                center = Offset(w * (0.84f - 0.16f * drift), h * (0.34f + 0.12f * drift)),
                 radius = w * 0.52f,
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     listOf(colors.violetAura.copy(alpha = 0.20f), Color.Transparent),
-                    center = Offset(w * 0.52f, h * 0.86f),
+                    center = Offset(w * (0.52f - 0.12f * drift), h * (0.86f - 0.10f * drift)),
                     radius = w * 0.62f,
                 ),
-                center = Offset(w * 0.52f, h * 0.86f),
+                center = Offset(w * (0.52f - 0.12f * drift), h * (0.86f - 0.10f * drift)),
                 radius = w * 0.62f,
             )
         }
