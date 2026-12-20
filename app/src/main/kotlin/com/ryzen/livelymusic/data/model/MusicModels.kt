@@ -124,6 +124,7 @@ data class PlayerPreferences(
     val showQueueHistory: Boolean = true,
     val swipeToPlayNext: Boolean = true,
     val autoPlaySimilar: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
 )
 
 data class ReplayStats(

@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.CircularProgressIndicator
@@ -155,6 +156,9 @@ import com.ryzen.livelymusic.data.source.LyricsRepository
 import com.ryzen.livelymusic.data.source.OnlineMusicSource
 import com.ryzen.livelymusic.data.source.SpotifyImportProgress
 import com.ryzen.livelymusic.data.source.SpotifyImportRepository
+import com.ryzen.livelymusic.data.source.UpdateCheckState
+import com.ryzen.livelymusic.data.source.UpdateChecker
+import com.ryzen.livelymusic.data.source.UpdateInfo
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
@@ -164,9 +168,11 @@ import org.jetbrains.skia.Image as SkiaImage
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
+import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -207,6 +213,7 @@ private enum class PcSettingsSub(val parent: PcSettingsCategory, val title: Stri
 
     APP_OFFLINE(PcSettingsCategory.APP, "Offline App Downloads", Icons.Rounded.DownloadDone),
     APP_BACKUP(PcSettingsCategory.APP, "Backup & Restore", Icons.Rounded.Backup),
+    APP_UPDATES(PcSettingsCategory.APP, "App Updates", Icons.Rounded.SystemUpdate),
     APP_ABOUT(PcSettingsCategory.APP, "About", Icons.Rounded.Info),
 }
 
@@ -229,6 +236,7 @@ fun main() = application {
     val onlineSource = remember { OnlineMusicSource(httpClient) }
     val spotifyRepo = remember { SpotifyImportRepository(httpClient, onlineSource) }
     val lyricsRepo = remember { LyricsRepository(httpClient) }
+    val updateChecker = remember { UpdateChecker(httpClient) }
     val downloader = remember { DesktopDownloadManager(httpClient, onlineSource, store) }
     val player = remember { DesktopPlayerController(onlineSource, lyricsRepo, store, downloader) }
 
@@ -249,7 +257,7 @@ fun main() = application {
         icon = logoPainter,
         state = rememberWindowState(width = 1220.dp, height = 780.dp),
     ) {
-        DesktopAppRoot(httpClient, store, onlineSource, spotifyRepo, downloader, player, logoPainter)
+        DesktopAppRoot(httpClient, store, onlineSource, spotifyRepo, updateChecker, downloader, player, logoPainter)
     }
 }
 
@@ -259,6 +267,7 @@ private fun DesktopAppRoot(
     store: DesktopStore,
     onlineSource: OnlineMusicSource,
     spotifyRepo: SpotifyImportRepository,
+    updateChecker: UpdateChecker,
     downloader: DesktopDownloadManager,
     player: DesktopPlayerController,
     logoPainter: BitmapPainter?,
@@ -287,6 +296,8 @@ private fun DesktopAppRoot(
     val sourcesConfig by store.sourcesConfig.collectAsState()
     val replayStats by store.replayStats.collectAsState()
     var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
+    var updateState by remember { mutableStateOf(UpdateCheckState()) }
+    val currentPcVersion = "2.1.0"
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -331,9 +342,66 @@ private fun DesktopAppRoot(
         }
     }
 
+    fun checkUpdates(manual: Boolean) {
+        if (updateState.isChecking || updateState.isDownloading) return
+        scope.launch {
+            updateState = updateState.copy(isChecking = true, error = null, message = if (manual) "Checking for updates…" else null)
+            updateChecker.fetchLatestRelease()
+                .onSuccess { info ->
+                    val available = UpdateChecker.isNewerVersion(info.version, currentPcVersion)
+                    updateState = UpdateCheckState(
+                        isChecking = false,
+                        hasChecked = true,
+                        updateAvailable = available,
+                        latest = info,
+                        message = if (available) "Update available: v${info.version}" else "You are on the latest version (v$currentPcVersion).",
+                        showPromptDialog = available && !manual,
+                    )
+                }
+                .onFailure { err ->
+                    updateState = updateState.copy(
+                        isChecking = false,
+                        hasChecked = true,
+                        error = if (manual) err.localizedMessage ?: "Failed to check updates." else null,
+                        message = null,
+                    )
+                }
+        }
+    }
+
+    fun downloadPcUpdate(info: UpdateInfo) {
+        val asset = info.pcZipAsset
+        if (asset == null) {
+            if (info.htmlUrl.isNotBlank()) runCatching { Desktop.getDesktop().browse(URI(info.htmlUrl)) }
+            return
+        }
+        if (updateState.isDownloading) return
+        scope.launch {
+            updateState = updateState.copy(isDownloading = true, downloadProgress = 0f, error = null, message = "Downloading v${info.version}…", showPromptDialog = false)
+            val updatesDir = File(store.rootDir, "updates").apply { mkdirs() }
+            val dest = File(updatesDir, asset.name)
+            updateChecker.downloadAsset(asset, dest) { p ->
+                updateState = updateState.copy(downloadProgress = p)
+            }.onSuccess { file ->
+                updateState = updateState.copy(
+                    isDownloading = false,
+                    downloadProgress = 1f,
+                    downloadedPath = file.absolutePath,
+                    message = "Downloaded ${file.name} to updates folder.",
+                )
+                runCatching { Desktop.getDesktop().open(updatesDir) }
+            }.onFailure { err ->
+                updateState = updateState.copy(isDownloading = false, error = err.localizedMessage ?: "Download failed.", message = null)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         reloadHome()
         pcLocalTracks = store.scanPcMusicFolder()
+        if (store.playerPrefs.value.autoCheckUpdates) {
+            checkUpdates(manual = false)
+        }
     }
 
     LaunchedEffect(dlToast) {
@@ -641,6 +709,8 @@ private fun DesktopAppRoot(
                                 offlineCount = downloadedTracks.size,
                                 offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
                                 backupStatusMsg = backupStatusMsg,
+                                updateState = updateState,
+                                currentVersion = currentPcVersion,
                                 bottomPad = bottomPad,
                                 onSelectTheme = store::setThemePreset,
                                 onSelectDepth = store::setGlassIntensity,
@@ -688,6 +758,9 @@ private fun DesktopAppRoot(
                                         }
                                     }.onFailure { backupStatusMsg = "Import failed: ${it.localizedMessage}" }
                                 },
+                                onCheckUpdates = { checkUpdates(manual = true) },
+                                onDownloadUpdate = ::downloadPcUpdate,
+                                onOpenReleasePage = { url -> if (url.isNotBlank()) runCatching { Desktop.getDesktop().browse(URI(url)) } },
                             )
                         }
                     }
@@ -1159,6 +1232,21 @@ private fun DesktopAppRoot(
                     }
                 }
             }
+            val latestPcUpdate = updateState.latest
+            if (updateState.showPromptDialog && updateState.updateAvailable && latestPcUpdate != null) {
+                Dialog(onDismissRequest = { updateState = updateState.copy(showPromptDialog = false) }) {
+                    DesktopGlassBox(shape = RoundedCornerShape(26.dp), useContentBlur = true, accentTint = colors.emeraldGlow) {
+                        Column(modifier = Modifier.padding(20.dp).width(420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Update Available (v${latestPcUpdate.version})", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(latestPcUpdate.releaseNotes.ifBlank { "A newer version of Lively Music is ready to download." }.take(320), color = colors.textSecondary, fontSize = 12.sp)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { updateState = updateState.copy(showPromptDialog = false) }) { Text("Later", color = colors.textSecondary) }
+                                TextButton(onClick = { downloadPcUpdate(latestPcUpdate) }) { Text("Download Update", color = colors.emeraldGlow, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1253,6 +1341,8 @@ private fun PcNestedSettingsScreen(
     offlineCount: Int,
     offlineBytes: Long,
     backupStatusMsg: String?,
+    updateState: UpdateCheckState,
+    currentVersion: String,
     bottomPad: androidx.compose.ui.unit.Dp,
     onSelectTheme: (AppThemePreset) -> Unit,
     onSelectDepth: (GlassIntensity) -> Unit,
@@ -1270,6 +1360,9 @@ private fun PcNestedSettingsScreen(
     onOpenOffline: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onDownloadUpdate: (UpdateInfo) -> Unit,
+    onOpenReleasePage: (String) -> Unit,
 ) {
     val colors = LocalDesktopColors.current
     var mainObj by remember { mutableStateOf<PcSettingsCategory?>(null) }
@@ -1488,6 +1581,39 @@ private fun PcNestedSettingsScreen(
                                     }
                                     if (!backupStatusMsg.isNullOrBlank()) {
                                         Text(backupStatusMsg, color = colors.emeraldGlow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                                PcSettingsSub.APP_UPDATES -> {
+                                    Text("Installed version: v$currentVersion. Checks public releases directly with no login required.", color = colors.textSecondary, fontSize = 12.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Auto-check for updates on launch", color = colors.textPrimary, modifier = Modifier.weight(1f))
+                                        Switch(checked = playerPrefs.autoCheckUpdates, onCheckedChange = { c -> onUpdatePrefs { it.copy(autoCheckUpdates = c) } })
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        DesktopGlassPillButton(onClick = onCheckUpdates) {
+                                            Text(if (updateState.isChecking) "Checking…" else "Check for Updates Now", color = colors.cyanPrism, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                        }
+                                        updateState.latest?.let { latest ->
+                                            if (updateState.updateAvailable && !updateState.isDownloading) {
+                                                DesktopGlassPillButton(onClick = { onDownloadUpdate(latest) }) {
+                                                    Text("Download v${latest.version}", color = colors.emeraldGlow, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                                }
+                                            }
+                                            if (latest.htmlUrl.isNotBlank()) {
+                                                DesktopGlassPillButton(onClick = { onOpenReleasePage(latest.htmlUrl) }) {
+                                                    Text("Release Page", color = colors.textPrimary, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (updateState.isDownloading) {
+                                        LinearProgressIndicator(progress = { updateState.downloadProgress }, color = colors.emeraldGlow, trackColor = Color.White.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth().height(5.dp))
+                                    }
+                                    if (!updateState.message.isNullOrBlank()) {
+                                        Text(updateState.message, color = if (updateState.updateAvailable) colors.emeraldGlow else colors.textSecondary, fontSize = 12.sp)
+                                    }
+                                    if (!updateState.error.isNullOrBlank()) {
+                                        Text(updateState.error, color = colors.roseAccent, fontSize = 12.sp)
                                     }
                                 }
                                 PcSettingsSub.APP_ABOUT -> Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

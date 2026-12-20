@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -109,6 +111,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
     val playerPrefs by viewModel.libraryStore.playerPrefs.collectAsState()
     val sourcesConfig by viewModel.libraryStore.sourcesConfig.collectAsState()
     val sourceTestResults by viewModel.sourceTestResults.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
     val replayStats by viewModel.libraryStore.replayStats.collectAsState()
     val eqUiState = equalizerState
     val downloadProgress by viewModel.downloadManager.activeProgress.collectAsState()
@@ -316,6 +319,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         offlineCount = downloadedTracks.size,
                         offlineBytes = downloadedTracks.sumOf { it.fileSizeBytes },
                         backupStatusMsg = backupStatusMsg,
+                        updateState = updateState,
                         bottomOverlayPadding = bottomOverlayPadding,
                         onSelectThemePreset = viewModel.libraryStore::setThemePreset,
                         onSelectGlassIntensity = viewModel.libraryStore::setGlassIntensity,
@@ -340,6 +344,8 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         },
                         onExportBackup = { exportBackupLauncher.launch("lively-music-backup.json") },
                         onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                        onCheckUpdates = { viewModel.checkForUpdates(manual = true) },
+                        onInstallUpdate = viewModel::downloadAndInstallUpdate,
                     )
                 }
             }
@@ -498,6 +504,40 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         showImportSpotifyDialog = false
                     },
                 )
+            }
+
+            val latestUpdate = updateState.latest
+            if (updateState.showPromptDialog && updateState.updateAvailable && latestUpdate != null) {
+                Dialog(onDismissRequest = viewModel::dismissUpdatePrompt) {
+                    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+                        Column(modifier = Modifier.padding(20.dp)) {
+                            Text(
+                                text = "Update Available (v${latestUpdate.version})",
+                                color = LivelyPalette.TextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = latestUpdate.releaseNotes.ifBlank { "A newer version of Lively Music is ready to download." }.take(320),
+                                color = LivelyPalette.TextSecondary,
+                                fontSize = 12.sp,
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            androidx.compose.foundation.layout.Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                            ) {
+                                TextButton(onClick = viewModel::dismissUpdatePrompt) {
+                                    Text("Later", color = LivelyPalette.TextSecondary)
+                                }
+                                TextButton(onClick = { viewModel.downloadAndInstallUpdate(latestUpdate) }) {
+                                    Text("Update Now", color = LivelyPalette.EmeraldGlow, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -28,6 +28,7 @@ sourceSets {
                 "com/ryzen/livelymusic/data/source/OnlineMusicSource.kt",
                 "com/ryzen/livelymusic/data/source/SpotifyImportRepository.kt",
                 "com/ryzen/livelymusic/data/source/LyricsRepository.kt",
+                "com/ryzen/livelymusic/data/source/UpdateChecker.kt",
             )
         }
     }

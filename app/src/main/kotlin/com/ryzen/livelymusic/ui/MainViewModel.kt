@@ -5,8 +5,14 @@
 package com.ryzen.livelymusic.ui
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.ryzen.livelymusic.BuildConfig
 import com.ryzen.livelymusic.LivelyMusicApp
 import com.ryzen.livelymusic.data.model.AudioSourceId
 import com.ryzen.livelymusic.data.model.HomePersonalizationConfig
@@ -17,6 +23,10 @@ import com.ryzen.livelymusic.data.model.SourceTestResult
 import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.source.SpotifyImportProgress
+import com.ryzen.livelymusic.data.source.UpdateCheckState
+import com.ryzen.livelymusic.data.source.UpdateChecker
+import com.ryzen.livelymusic.data.source.UpdateInfo
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +66,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val audioEffectsManager = app.audioEffectsManager
     val downloadManager = app.downloadManager
     val playbackController = app.playbackController
+    val updateChecker = app.updateChecker
 
     private val _homeState = MutableStateFlow(HomeUiState())
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
@@ -75,11 +86,124 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _sourceTestResults = MutableStateFlow<Map<AudioSourceId, SourceTestResult>>(emptyMap())
     val sourceTestResults: StateFlow<Map<AudioSourceId, SourceTestResult>> = _sourceTestResults.asStateFlow()
 
+    private val _updateState = MutableStateFlow(UpdateCheckState())
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
+
     private var searchJob: Job? = null
     private var importJob: Job? = null
 
     init {
         refreshHome()
+        if (libraryStore.playerPrefs.value.autoCheckUpdates) {
+            checkForUpdates(manual = false)
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_updateState.value.isChecking || _updateState.value.isDownloading) return
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(
+                isChecking = true,
+                error = null,
+                message = if (manual) "Checking for updates…" else null,
+            )
+            updateChecker.fetchLatestRelease()
+                .onSuccess { info ->
+                    val available = UpdateChecker.isNewerVersion(info.version, BuildConfig.VERSION_NAME)
+                    _updateState.value = UpdateCheckState(
+                        isChecking = false,
+                        hasChecked = true,
+                        updateAvailable = available,
+                        latest = info,
+                        message = if (available) {
+                            "Update available: v${info.version}"
+                        } else {
+                            "You are on the latest version (v${BuildConfig.VERSION_NAME})."
+                        },
+                        showPromptDialog = available && !manual,
+                    )
+                }
+                .onFailure { err ->
+                    _updateState.value = _updateState.value.copy(
+                        isChecking = false,
+                        hasChecked = true,
+                        error = if (manual) err.localizedMessage ?: "Failed to check for updates." else null,
+                        message = null,
+                    )
+                }
+        }
+    }
+
+    fun downloadAndInstallUpdate(info: UpdateInfo) {
+        val asset = info.apkAsset
+        if (asset == null) {
+            if (info.htmlUrl.isNotBlank()) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.htmlUrl)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { app.startActivity(intent) }
+            }
+            return
+        }
+        if (_updateState.value.isDownloading) return
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(
+                isDownloading = true,
+                downloadProgress = 0f,
+                error = null,
+                message = "Downloading v${info.version}…",
+                showPromptDialog = false,
+            )
+            val target = File(app.cacheDir, "updates/${asset.name}")
+            updateChecker.downloadAsset(asset, target) { p ->
+                _updateState.value = _updateState.value.copy(downloadProgress = p)
+            }.onSuccess { file ->
+                _updateState.value = _updateState.value.copy(
+                    isDownloading = false,
+                    downloadProgress = 1f,
+                    downloadedPath = file.absolutePath,
+                    message = "Downloaded v${info.version}. Opening installer…",
+                )
+                launchApkInstaller(file)
+            }.onFailure { err ->
+                _updateState.value = _updateState.value.copy(
+                    isDownloading = false,
+                    error = err.localizedMessage ?: "Failed to download update.",
+                    message = null,
+                )
+            }
+        }
+    }
+
+    fun dismissUpdatePrompt() {
+        _updateState.value = _updateState.value.copy(showPromptDialog = false)
+    }
+
+    private fun launchApkInstaller(apkFile: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !app.packageManager.canRequestPackageInstalls()) {
+            val settingsIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${app.packageName}"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { app.startActivity(settingsIntent) }
+            _updateState.value = _updateState.value.copy(
+                message = "Allow app installs in Settings, then tap Install Update again.",
+            )
+            return
+        }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { app.startActivity(installIntent) }
+            .onFailure { err ->
+                _updateState.value = _updateState.value.copy(
+                    error = err.localizedMessage ?: "Could not launch installer.",
+                )
+            }
     }
 
     fun refreshHome() {

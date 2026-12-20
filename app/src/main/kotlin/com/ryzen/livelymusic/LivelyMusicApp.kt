@@ -10,6 +10,7 @@ import com.ryzen.livelymusic.data.source.LocalAudioRepository
 import com.ryzen.livelymusic.data.source.LyricsRepository
 import com.ryzen.livelymusic.data.source.OnlineMusicSource
 import com.ryzen.livelymusic.data.source.SpotifyImportRepository
+import com.ryzen.livelymusic.data.source.UpdateChecker
 import com.ryzen.livelymusic.data.store.LibraryStore
 import com.ryzen.livelymusic.playback.AudioCacheManager
 import com.ryzen.livelymusic.playback.AudioEffectsManager
@@ -42,6 +43,8 @@ class LivelyMusicApp : Application() {
         private set
     lateinit var playbackController: PlaybackController
         private set
+    lateinit var updateChecker: UpdateChecker
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -63,6 +66,7 @@ class LivelyMusicApp : Application() {
         onlineSource = OnlineMusicSource(httpClient)
         spotifyImportRepository = SpotifyImportRepository(httpClient, onlineSource)
         lyricsRepository = LyricsRepository(httpClient)
+        updateChecker = UpdateChecker(httpClient)
         localAudioRepository = LocalAudioRepository(this)
         audioCacheManager = AudioCacheManager(this, libraryStore.cacheSizeMb.value)
         audioEffectsManager = AudioEffectsManager(libraryStore)

@@ -49,8 +49,10 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Icon
@@ -93,6 +95,8 @@ import com.ryzen.livelymusic.data.model.PlayerPreferences
 import com.ryzen.livelymusic.data.model.SourceTestResult
 import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.formatBytes
+import com.ryzen.livelymusic.data.source.UpdateCheckState
+import com.ryzen.livelymusic.data.source.UpdateInfo
 import com.ryzen.livelymusic.playback.AudioEffectsManager
 import com.ryzen.livelymusic.playback.EqualizerUiState
 import com.ryzen.livelymusic.ui.theme.LivelyGlassBox
@@ -137,6 +141,7 @@ private enum class SettingsSubObject(
 
     APP_OFFLINE(SettingsMainObject.APP, "Offline App Downloads", Icons.Rounded.DownloadDone),
     APP_BACKUP(SettingsMainObject.APP, "Backup & Restore", Icons.Rounded.Backup),
+    APP_UPDATES(SettingsMainObject.APP, "App Updates", Icons.Rounded.SystemUpdate),
     APP_ABOUT(SettingsMainObject.APP, "About", Icons.Rounded.Info),
 }
 
@@ -157,6 +162,7 @@ fun SettingsScreen(
     offlineCount: Int,
     offlineBytes: Long,
     backupStatusMsg: String? = null,
+    updateState: UpdateCheckState = UpdateCheckState(),
     bottomOverlayPadding: Dp,
     onSelectThemePreset: (AppThemePreset) -> Unit,
     onSelectGlassIntensity: (GlassIntensity) -> Unit,
@@ -178,6 +184,8 @@ fun SettingsScreen(
     onOpenOfflineLibrary: () -> Unit,
     onExportBackup: () -> Unit = {},
     onImportBackup: () -> Unit = {},
+    onCheckUpdates: () -> Unit = {},
+    onInstallUpdate: (UpdateInfo) -> Unit = {},
 ) {
     var selectedMain by remember { mutableStateOf<SettingsMainObject?>(null) }
     var selectedSub by remember { mutableStateOf<SettingsSubObject?>(null) }
@@ -314,6 +322,7 @@ fun SettingsScreen(
                                 SettingsSubObject.PLAYBACK_HOME -> if (homePersonalization.enabled) "Active" else "Off"
                                 SettingsSubObject.APP_OFFLINE -> "$offlineCount track(s)"
                                 SettingsSubObject.APP_BACKUP -> "Local JSON (No Login)"
+                                SettingsSubObject.APP_UPDATES -> if (updateState.updateAvailable && updateState.latest != null) "v${updateState.latest.version} available" else "v${BuildConfig.VERSION_NAME}"
                                 SettingsSubObject.APP_ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
                             }
                             DrillDownRowCard(
@@ -422,6 +431,14 @@ fun SettingsScreen(
                                     statusMessage = backupStatusMsg,
                                     onExport = onExportBackup,
                                     onImport = onImportBackup,
+                                )
+
+                                SettingsSubObject.APP_UPDATES -> AppUpdatesEditor(
+                                    autoCheckEnabled = playerPrefs.autoCheckUpdates,
+                                    updateState = updateState,
+                                    onToggleAutoCheck = { checked -> onUpdatePlayerPrefs { it.copy(autoCheckUpdates = checked) } },
+                                    onCheckNow = onCheckUpdates,
+                                    onInstall = onInstallUpdate,
                                 )
 
                                 SettingsSubObject.APP_ABOUT -> AboutAppCard()
@@ -1231,6 +1248,82 @@ private fun MatchingAndServerEditor(
                 }
                 if (testResult != null) {
                     Text(testResult.message, color = if (testResult.ok) LivelyPalette.EmeraldGlow else LivelyPalette.RoseAccent, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdatesEditor(
+    autoCheckEnabled: Boolean,
+    updateState: UpdateCheckState,
+    onToggleAutoCheck: (Boolean) -> Unit,
+    onCheckNow: () -> Unit,
+    onInstall: (UpdateInfo) -> Unit,
+) {
+    LivelyGlassBox(shape = RoundedCornerShape(26.dp), accentTint = LivelyPalette.EmeraldGlow) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("App Updates", color = LivelyPalette.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Installed version: v${BuildConfig.VERSION_NAME}. Checks public releases directly with no login required.",
+                color = LivelyPalette.TextSecondary,
+                fontSize = 12.sp,
+            )
+            PersonalizationToggleRow("Auto-check for updates on launch", autoCheckEnabled, onToggleAutoCheck)
+            LivelyGlassSurfaceButton(
+                onClick = onCheckNow,
+                containerColor = LivelyPalette.CyanPrism.copy(alpha = 0.20f),
+                borderColor = LivelyPalette.CyanPrism.copy(alpha = 0.55f),
+            ) {
+                Text(
+                    if (updateState.isChecking) "Checking…" else "Check for Updates Now",
+                    color = LivelyPalette.CyanPrism,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                )
+            }
+            if (!updateState.message.isNullOrBlank()) {
+                Text(
+                    updateState.message,
+                    color = if (updateState.updateAvailable) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (!updateState.error.isNullOrBlank()) {
+                Text(updateState.error, color = LivelyPalette.RoseAccent, fontSize = 12.sp)
+            }
+            if (updateState.isDownloading) {
+                LinearProgressIndicator(
+                    progress = { updateState.downloadProgress },
+                    color = LivelyPalette.EmeraldGlow,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+                )
+            }
+            val latest = updateState.latest
+            if (updateState.updateAvailable && latest != null && !updateState.isDownloading) {
+                if (latest.releaseNotes.isNotBlank()) {
+                    Text(
+                        latest.releaseNotes.take(400),
+                        color = LivelyPalette.TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+                LivelyGlassSurfaceButton(
+                    onClick = { onInstall(latest) },
+                    containerColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.24f),
+                    borderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+                ) {
+                    Text(
+                        if (updateState.downloadedPath != null) "Install v${latest.version}" else "Download & Install v${latest.version}",
+                        color = LivelyPalette.EmeraldGlow,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
