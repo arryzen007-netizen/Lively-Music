@@ -261,6 +261,7 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         onSubmitSearch = viewModel::submitSearch,
                         onSelectFilter = viewModel::selectSearchFilter,
                         onClearHistory = viewModel.libraryStore::clearSearchHistory,
+                        onRemoveHistoryItem = viewModel.libraryStore::removeSearchHistoryItem,
                         onPlayTrack = { track, _ ->
                             viewModel.playbackController.playTrackWithRadio(track)
                         },

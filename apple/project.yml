@@ -1,0 +1,37 @@
+name: LivelyMusic
+options:
+  bundleIdPrefix: com.ryzen
+  deploymentTarget:
+    iOS: "16.0"
+    macOS: "13.0"
+settings:
+  base:
+    MARKETING_VERSION: "2.1.5"
+    CURRENT_PROJECT_VERSION: "11"
+    SWIFT_VERSION: "5.9"
+targets:
+  LivelyMusic:
+    type: application
+    platform: iOS
+    sources:
+      - path: LivelyMusic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryzen.livelymusic
+        INFOPLIST_KEY_CFBundleDisplayName: Lively Music
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_UIBackgroundModes: audio
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        CODE_SIGNING_ALLOWED: false
+        CODE_SIGN_IDENTITY: ""
+  LivelyMusicMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: LivelyMusic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryzen.livelymusic.mac
+        INFOPLIST_KEY_CFBundleDisplayName: Lively Music
+        CODE_SIGNING_ALLOWED: false
+        CODE_SIGN_IDENTITY: ""

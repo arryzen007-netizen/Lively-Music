@@ -70,6 +70,7 @@ fun SearchScreen(
     onSubmitSearch: (String) -> Unit,
     onSelectFilter: (SearchFilter) -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveHistoryItem: (String) -> Unit = {},
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
@@ -277,6 +278,15 @@ fun SearchScreen(
                                                     text = term,
                                                     color = LivelyPalette.TextPrimary,
                                                     fontSize = 12.sp,
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Remove search history item",
+                                                    tint = LivelyPalette.TextMuted,
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .springBounceClick { onRemoveHistoryItem(term) },
                                                 )
                                             }
                                         }

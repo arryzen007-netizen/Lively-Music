@@ -16,8 +16,8 @@ android {
         applicationId = "com.ryzen.livelymusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "2.1.4"
+        versionCode = 11
+        versionName = "2.1.5"
 
         manifestPlaceholders["appName"] = "Lively Music"
         manifestPlaceholders["copyrightOwner"] = "ryzen"

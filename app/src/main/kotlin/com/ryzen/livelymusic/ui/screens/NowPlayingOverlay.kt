@@ -45,6 +45,8 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
@@ -577,12 +579,27 @@ fun NowPlayingOverlay(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = formatDurationMs(if (dragging) (dragFraction * total).toLong() else playerState.positionMs),
                     color = LivelyPalette.TextSecondary,
                     fontSize = 11.sp,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { onSeekTo((playerState.positionMs - 10_000L).coerceAtLeast(0L)) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10s", tint = LivelyPalette.TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { onSeekTo((playerState.positionMs + 10_000L).coerceAtMost(total)) },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10s", tint = LivelyPalette.TextSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
                 Text(
                     text = formatDurationMs(playerState.durationMs),
                     color = LivelyPalette.TextSecondary,
@@ -979,8 +996,15 @@ private fun QueueListPanel(
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val upcoming = if (currentIndex in queue.indices && currentIndex + 1 < queue.size) {
+                            queue.subList(currentIndex + 1, queue.size)
+                        } else emptyList()
+                        val upcomingMs = upcoming.sumOf { it.durationMs.coerceAtLeast(0L) }
                         Text(
-                            text = "UP NEXT (${(queue.size - currentIndex - 1).coerceAtLeast(0)})",
+                            text = buildString {
+                                append("UP NEXT (${upcoming.size})")
+                                if (upcomingMs > 0L) append(" • ${formatDurationMs(upcomingMs)}")
+                            },
                             color = LivelyPalette.EmeraldGlow,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

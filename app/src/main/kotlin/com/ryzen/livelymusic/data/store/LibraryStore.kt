@@ -297,6 +297,11 @@ class LibraryStore(context: Context) {
     }
 
     @Synchronized
+    fun removeSearchHistoryItem(query: String) {
+        commit(state.copy(searchHistory = state.searchHistory.filterNot { it.equals(query, ignoreCase = true) }))
+    }
+
+    @Synchronized
     fun setAudioQuality(pref: AudioQualityPref) {
         commit(state.copy(audioQuality = pref))
     }

@@ -51,6 +51,8 @@ data class DesktopPlayerState(
     val sleepOption: SleepTimerOption = SleepTimerOption.OFF,
     val sleepRemainingMs: Long = 0L,
     val isLoadingRadio: Boolean = false,
+    val volumePercent: Int = 100,
+    val isMuted: Boolean = false,
 )
 
 class DesktopPlayerController(
@@ -408,6 +410,19 @@ class DesktopPlayerController(
     fun togglePlayPause() {
         val d = activeDeck() ?: return
         if (d.status().isPlaying) d.controls().pause() else d.controls().play()
+    }
+
+    fun setVolumePercent(percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        _uiState.value = _uiState.value.copy(volumePercent = clamped, isMuted = clamped == 0)
+        runCatching { activeDeck()?.audio()?.setVolume(clamped) }
+    }
+
+    fun toggleMute() {
+        val cur = _uiState.value
+        val nextMuted = !cur.isMuted
+        _uiState.value = cur.copy(isMuted = nextMuted)
+        runCatching { activeDeck()?.audio()?.setVolume(if (nextMuted) 0 else cur.volumePercent.coerceIn(10, 100)) }
     }
 
     fun seekTo(ms: Long) {

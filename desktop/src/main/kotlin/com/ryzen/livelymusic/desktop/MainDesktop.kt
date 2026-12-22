@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Home
@@ -80,6 +81,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
@@ -89,6 +91,8 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,6 +125,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -256,6 +265,19 @@ fun main() = application {
         title = "Lively Music",
         icon = logoPainter,
         state = rememberWindowState(width = 1220.dp, height = 780.dp),
+        onPreviewKeyEvent = { ev ->
+            if (ev.type == KeyEventType.KeyDown) {
+                when {
+                    ev.isCtrlPressed && ev.key == Key.DirectionRight -> { player.skipNext(); true }
+                    ev.isCtrlPressed && ev.key == Key.DirectionLeft -> { player.skipPrevious(); true }
+                    ev.isCtrlPressed && ev.key == Key.M -> { player.toggleMute(); true }
+                    ev.key == Key.MediaPlayPause -> { player.togglePlayPause(); true }
+                    ev.key == Key.MediaNext -> { player.skipNext(); true }
+                    ev.key == Key.MediaPrevious -> { player.skipPrevious(); true }
+                    else -> false
+                }
+            } else false
+        },
     ) {
         DesktopAppRoot(httpClient, store, onlineSource, spotifyRepo, updateChecker, downloader, player, logoPainter)
     }
@@ -297,7 +319,7 @@ private fun DesktopAppRoot(
     val replayStats by store.replayStats.collectAsState()
     var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
     var updateState by remember { mutableStateOf(UpdateCheckState()) }
-    val currentPcVersion = "2.1.4"
+    val currentPcVersion = "2.1.5"
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -790,6 +812,19 @@ private fun DesktopAppRoot(
                                     IconButton(onClick = { player.skipPrevious() }) { Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = colors.textPrimary) }
                                     IconButton(onClick = { player.togglePlayPause() }) { Icon(if (playerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Play", tint = colors.emeraldGlow, modifier = Modifier.size(30.dp)) }
                                     IconButton(onClick = { player.skipNext() }) { Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = colors.textPrimary) }
+                                    IconButton(onClick = { player.toggleMute() }) {
+                                        Icon(
+                                            if (playerState.isMuted || playerState.volumePercent == 0) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                            contentDescription = "Mute",
+                                            tint = if (playerState.isMuted) colors.roseAccent else colors.textSecondary,
+                                        )
+                                    }
+                                    Slider(
+                                        value = if (playerState.isMuted) 0f else playerState.volumePercent / 100f,
+                                        onValueChange = { player.setVolumePercent((it * 100).toInt()) },
+                                        colors = SliderDefaults.colors(thumbColor = colors.emeraldGlow, activeTrackColor = colors.emeraldGlow),
+                                        modifier = Modifier.width(88.dp),
+                                    )
                                     IconButton(onClick = { downloader.downloadTrack(tr) }) {
                                         Icon(if (tr.id in downloadedIds) Icons.Rounded.CheckCircle else Icons.Rounded.Download, contentDescription = "Download", tint = if (tr.id in downloadedIds) colors.emeraldGlow else colors.cyanPrism)
                                     }
@@ -941,8 +976,22 @@ private fun DesktopAppRoot(
                                             }
                                         }
                                         item {
+                                            val upcoming = if (playerState.currentIndex in playerState.queue.indices && playerState.currentIndex + 1 < playerState.queue.size) {
+                                                playerState.queue.subList(playerState.currentIndex + 1, playerState.queue.size)
+                                            } else emptyList()
+                                            val upcomingMs = upcoming.sumOf { it.durationMs.coerceAtLeast(0L) }
                                             Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text("UP NEXT (${(playerState.queue.size - playerState.currentIndex - 1).coerceAtLeast(0)})", color = colors.emeraldGlow, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, modifier = Modifier.weight(1f))
+                                                Text(
+                                                    buildString {
+                                                        append("UP NEXT (${upcoming.size})")
+                                                        if (upcomingMs > 0L) append(" • ${formatDurationMs(upcomingMs)}")
+                                                    },
+                                                    color = colors.emeraldGlow,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.8.sp,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                                 if (playerState.queue.size > 1) {
                                                     Row(
                                                         modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f)).clickable { player.clearUpcomingQueue() }.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -1002,8 +1051,16 @@ private fun DesktopAppRoot(
                             }
                             val total = playerState.durationMs.coerceAtLeast(1L)
                             Slider(value = (playerState.positionMs.toFloat() / total.toFloat()).coerceIn(0f, 1f), onValueChange = { player.seekTo((it * total).toLong()) }, colors = SliderDefaults.colors(thumbColor = colors.emeraldGlow, activeTrackColor = colors.emeraldGlow))
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(formatDurationMs(playerState.positionMs), color = colors.textSecondary, fontSize = 12.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    IconButton(onClick = { player.seekTo((playerState.positionMs - 10_000L).coerceAtLeast(0L)) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Replay10, contentDescription = "Back 10s", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { player.seekTo((playerState.positionMs + 10_000L).coerceAtMost(total)) }, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Forward10, contentDescription = "Forward 10s", tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                                 Text(formatDurationMs(playerState.durationMs), color = colors.textSecondary, fontSize = 12.sp)
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -1620,7 +1677,7 @@ private fun PcNestedSettingsScreen(
                                     if (logoPainter != null) Image(painter = logoPainter, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text("App created by ryzen", color = colors.emeraldGlow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("Version 2.1.4 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
+                                    Text("Version 2.1.5 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }

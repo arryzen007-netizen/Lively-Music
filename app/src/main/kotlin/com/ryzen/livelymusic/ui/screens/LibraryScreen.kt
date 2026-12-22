@@ -42,8 +42,10 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -122,6 +124,22 @@ fun LibraryScreen(
     var activePlaylistId by remember { mutableStateOf<String?>(null) }
     var showReplayDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<UserPlaylist?>(null) }
+    var libraryFilter by remember { mutableStateOf("") }
+    var sortMode by remember { mutableIntStateOf(0) } // 0=Recent, 1=Title, 2=Artist, 3=Length
+    val sortLabels = remember { listOf("Recent", "Title", "Artist", "Length") }
+
+    fun applyFilterSort(source: List<Track>): List<Track> {
+        val q = libraryFilter.trim().lowercase()
+        val filtered = if (q.isEmpty()) source else source.filter {
+            it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+        }
+        return when (sortMode) {
+            1 -> filtered.sortedBy { it.title.lowercase() }
+            2 -> filtered.sortedBy { it.artist.lowercase() }
+            3 -> filtered.sortedByDescending { it.durationMs }
+            else -> filtered
+        }
+    }
 
     val audioPermission = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -245,10 +263,45 @@ fun LibraryScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (selectedTab != 1) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = libraryFilter,
+                        onValueChange = { libraryFilter = it },
+                        placeholder = { Text("Filter tracks…", color = LivelyPalette.TextMuted, fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LivelyPalette.TextMuted, modifier = Modifier.size(16.dp)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = LivelyPalette.TextPrimary,
+                            unfocusedTextColor = LivelyPalette.TextPrimary,
+                            focusedBorderColor = LivelyPalette.EmeraldGlow.copy(alpha = 0.55f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.14f),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    LivelyGlassSurfaceButton(onClick = { sortMode = (sortMode + 1) % sortLabels.size }) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Rounded.Sort, contentDescription = "Sort", tint = LivelyPalette.CyanPrism, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(sortLabels[sortMode], color = LivelyPalette.CyanPrism, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
 
             when (selectedTab) {
                 0 -> {
+                    val displayedLiked = applyFilterSort(likedTracks)
                     if (likedTracks.isEmpty()) {
                         EmptyGlassMessage(
                             icon = Icons.Rounded.Favorite,
@@ -257,16 +310,16 @@ fun LibraryScreen(
                         )
                     } else {
                         PlayAllActionRow(
-                            tracks = likedTracks,
+                            tracks = displayedLiked,
                             onPlayTrack = onPlayTrack,
-                            onDownloadAll = { onDownloadPlaylist(likedTracks) },
+                            onDownloadAll = { onDownloadPlaylist(displayedLiked) },
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = bottomOverlayPadding),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(likedTracks, key = { "liked_${it.id}" }) { track ->
+                            items(displayedLiked, key = { "liked_${it.id}" }) { track ->
                                 GlassTrackRow(
                                     track = track,
                                     isCurrent = track.id == currentTrackId,
@@ -274,7 +327,7 @@ fun LibraryScreen(
                                     isLiked = true,
                                     isDownloaded = track.id in downloadedIdSet,
                                     downloadProgress = downloadProgress[track.id],
-                                    onPlay = { onPlayTrack(track, likedTracks) },
+                                    onPlay = { onPlayTrack(track, displayedLiked) },
                                     onToggleLike = { onToggleLike(track) },
                                     onDownload = { onDownloadTrack(track) },
                                     onEnqueueNext = { onEnqueueNext(track) },
@@ -438,7 +491,19 @@ fun LibraryScreen(
                 }
 
                 2 -> {
-                    val dlTrackList = downloadedTracks.map { it.track }
+                    val displayedDownloads = remember(downloadedTracks, libraryFilter, sortMode) {
+                        val q = libraryFilter.trim().lowercase()
+                        val filtered = if (q.isEmpty()) downloadedTracks else downloadedTracks.filter {
+                            it.track.title.lowercase().contains(q) || it.track.artist.lowercase().contains(q)
+                        }
+                        when (sortMode) {
+                            1 -> filtered.sortedBy { it.track.title.lowercase() }
+                            2 -> filtered.sortedBy { it.track.artist.lowercase() }
+                            3 -> filtered.sortedByDescending { it.track.durationMs }
+                            else -> filtered
+                        }
+                    }
+                    val dlTrackList = displayedDownloads.map { it.track }
                     if (downloadedTracks.isEmpty()) {
                         EmptyGlassMessage(
                             icon = Icons.Rounded.DownloadDone,
@@ -462,7 +527,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = bottomOverlayPadding),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(downloadedTracks, key = { "dl_${it.track.id}" }) { dl ->
+                            items(displayedDownloads, key = { "dl_${it.track.id}" }) { dl ->
                                 LivelyGlassBox(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -538,13 +603,14 @@ fun LibraryScreen(
                             onAction = onRefreshLocal,
                         )
                     } else {
+                        val displayedLocal = applyFilterSort(localTracks)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             PlayAllActionRow(
-                                tracks = localTracks,
+                                tracks = displayedLocal,
                                 onPlayTrack = onPlayTrack,
                                 modifier = Modifier.weight(1f),
                             )
@@ -561,7 +627,7 @@ fun LibraryScreen(
                             contentPadding = PaddingValues(bottom = bottomOverlayPadding),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(localTracks, key = { it.id }) { track ->
+                            items(displayedLocal, key = { it.id }) { track ->
                                 GlassTrackRow(
                                     track = track,
                                     isCurrent = track.id == currentTrackId,
@@ -569,7 +635,7 @@ fun LibraryScreen(
                                     isLiked = track.id in likedIdSet,
                                     isDownloaded = true,
                                     downloadProgress = null,
-                                    onPlay = { onPlayTrack(track, localTracks) },
+                                    onPlay = { onPlayTrack(track, displayedLocal) },
                                     onToggleLike = { onToggleLike(track) },
                                     onDownload = {},
                                     onEnqueueNext = { onEnqueueNext(track) },
