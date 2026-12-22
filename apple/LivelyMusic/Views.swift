@@ -798,6 +798,7 @@ struct NowPlayingSheet: View {
     @EnvironmentObject var vm: PlayerViewModel
     let onAddToPlaylist: (Track) -> Void
     @State private var mode = 0
+    @State private var showTrackInfo = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -815,9 +816,15 @@ struct NowPlayingSheet: View {
                 VStack(spacing: 4) {
                     Text(t.title).font(.title2.bold()).multilineTextAlignment(.center).lineLimit(2)
                     Text(t.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    Text("\(GenreEngine.inferGenre(for: t)) • \(t.sourceTag)")
+                    Button { showTrackInfo = true } label: {
+                        HStack(spacing: 4) {
+                            Text("\(GenreEngine.inferGenre(for: t)) • \(t.sourceTag)")
+                            Image(systemName: "info.circle")
+                        }
                         .font(.caption2.bold())
                         .foregroundStyle(vm.theme.accent)
+                    }
+                    .buttonStyle(.plain)
                 }
                 if vm.prefs.showStatsForNerds {
                     Text("ID: \(t.id) • \(vm.prefs.qualityPref.shortBadge) • Speed \(String(format: "%.2fx", vm.prefs.playbackSpeed))")
@@ -847,25 +854,75 @@ struct NowPlayingSheet: View {
                 .buttonStyle(.plain)
                 Spacer(minLength: 4)
             } else if mode == 1 {
-                ScrollView {
-                    let lines = vm.lyrics?.syncedLines ?? []
-                    if lines.isEmpty {
-                        Text(vm.lyrics?.plainLyrics ?? "No lyrics available.")
-                            .padding()
-                            .foregroundStyle(.secondary)
-                    } else {
-                        let activeIdx = lines.lastIndex(where: { $0.timeMs <= vm.positionMs + vm.prefs.lyricsOffsetMs }) ?? 0
-                        VStack(alignment: .leading, spacing: 10) {
-                            ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
-                                let active = idx == activeIdx
-                                Text(line.text)
-                                    .font(active ? .title3.bold() : .body)
-                                    .foregroundStyle(active ? vm.theme.accent : .secondary)
-                                    .blur(radius: vm.prefs.blurUnfocusedLyrics && !active ? 1.8 : 0)
-                                    .onTapGesture { vm.seekTo(ms: max(0, line.timeMs - vm.prefs.lyricsOffsetMs)) }
+                let lines = vm.lyrics?.syncedLines ?? []
+                let activeIdx = lines.lastIndex(where: { $0.timeMs <= vm.positionMs + vm.prefs.lyricsOffsetMs }) ?? 0
+                VStack(spacing: 8) {
+                    if vm.lyrics != nil {
+                        HStack {
+                            Button {
+                                vm.prefs.lyricsOffsetMs = max(-10_000, vm.prefs.lyricsOffsetMs - 500)
+                                vm.saveState()
+                            } label: { Image(systemName: "minus.circle") }
+                            Button {
+                                vm.prefs.lyricsOffsetMs = 0
+                                vm.saveState()
+                            } label: {
+                                Text(vm.prefs.lyricsOffsetMs == 0 ? "Sync 0.0s" : String(format: "Sync %+.1fs", Double(vm.prefs.lyricsOffsetMs) / 1000.0))
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(vm.prefs.lyricsOffsetMs == 0 ? Color.secondary : vm.theme.accent)
+                            }
+                            Button {
+                                vm.prefs.lyricsOffsetMs = min(10_000, vm.prefs.lyricsOffsetMs + 500)
+                                vm.saveState()
+                            } label: { Image(systemName: "plus.circle") }
+                            Spacer()
+                            if let track = vm.currentTrack {
+                                let snippet: String = {
+                                    if !lines.isEmpty {
+                                        let st = max(0, activeIdx - 1)
+                                        let en = min(lines.count - 1, activeIdx + 2)
+                                        return lines[st...en].map(\.text).joined(separator: "\n")
+                                    }
+                                    return vm.lyrics?.plainLyrics?.components(separatedBy: .newlines).prefix(4).joined(separator: "\n") ?? ""
+                                }()
+                                if !snippet.isEmpty {
+                                    ShareLink(item: "\"\(snippet)\"\n\n— \(track.title) by \(track.artist)\n(Lively Music)") {
+                                        Label("Share", systemImage: "square.and.arrow.up")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(vm.theme.accent)
+                                    }
+                                }
                             }
                         }
-                        .padding()
+                        .buttonStyle(.plain)
+                    }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            if lines.isEmpty {
+                                Text(vm.lyrics?.plainLyrics ?? "No lyrics available.")
+                                    .padding()
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                                        let active = idx == activeIdx
+                                        Text(line.text)
+                                            .id(idx)
+                                            .font(active ? .title3.bold() : .body)
+                                            .foregroundStyle(active ? vm.theme.accent : .secondary)
+                                            .blur(radius: vm.prefs.blurUnfocusedLyrics && !active ? 1.8 : 0)
+                                            .onTapGesture { vm.seekTo(ms: max(0, line.timeMs - vm.prefs.lyricsOffsetMs)) }
+                                    }
+                                }
+                                .padding()
+                            }
+                        }
+                        .onChange(of: activeIdx) { newIdx in
+                            guard !lines.isEmpty else { return }
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                proxy.scrollTo(newIdx, anchor: .center)
+                            }
+                        }
                     }
                 }
             } else {
@@ -948,6 +1005,38 @@ struct NowPlayingSheet: View {
         }
         .padding()
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showTrackInfo) {
+            if let t = vm.currentTrack {
+                NavigationStack {
+                    List {
+                        Section("Track") {
+                            LabeledContent("Title", value: t.title)
+                            LabeledContent("Artist", value: t.artist)
+                            if !t.album.isEmpty { LabeledContent("Album", value: t.album) }
+                            LabeledContent("Genre", value: GenreEngine.inferGenre(for: t))
+                        }
+                        Section("Audio Signal") {
+                            LabeledContent("Quality Target", value: vm.prefs.qualityPref.rawValue)
+                            LabeledContent("Duration", value: formatDurationMs(max(vm.durationMs, t.durationMs)))
+                            LabeledContent("Source", value: t.sourceTag)
+                            LabeledContent("Speed", value: String(format: "%.2fx", vm.prefs.playbackSpeed))
+                        }
+                        Section {
+                            ShareLink(item: "\(t.title) — \(t.artist) (\(GenreEngine.inferGenre(for: t)), \(vm.prefs.qualityPref.shortBadge)) • Lively Music") {
+                                Label("Share Track Info", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                    }
+                    .navigationTitle("Track & Audio Info")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showTrackInfo = false }
+                        }
+                    }
+                }
+                .preferredColorScheme(.dark)
+            }
+        }
     }
 }
 

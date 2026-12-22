@@ -2,20 +2,20 @@
 
 > **App created by ryzen**
 
-> **⚠️ IMPORTANT INSTALL NOTE (`v2.2.0` Android):**  
-> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.4.0` / `v2.1.0` / `v2.1.1` / `v2.1.2` / `v2.1.3` / `v2.1.4` / `v2.1.5`) on your phone before installing **`Lively-Music-v2.2.0.apk`**.
+> **⚠️ IMPORTANT INSTALL NOTE (`v2.2.1` Android):**  
+> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.4.0` / `v2.1.0` / `v2.1.1` / `v2.1.2` / `v2.1.3` / `v2.1.4` / `v2.1.5` / `v2.2.0`) on your phone before installing **`Lively-Music-v2.2.1.apk`**.
 
 ---
 
-## Platforms Included (`v2.2.0`)
+## Platforms Included (`v2.2.1`)
 
-- **Android (`Lively-Music-v2.2.0.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
-- **Windows PC (`Lively-Music-PC-v2.2.0-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
-- **iOS / iPadOS / macOS (`apple/`)** — SwiftUI multiplatform app with full zero-login parity (artwork, seek scrubber, ±10s seek, shuffle/repeat, remaining queue duration, queue history, search history with `×` remove, library filter & sort, playlists CRUD, Replay stats, 3-level nested Settings, source diagnostics, sleep timer with end-of-song & fade-out, lock-screen controls, macOS volume slider & keyboard shortcuts, GitHub auto-update checker). Built as unsigned `Lively-Music-iOS-unsigned.ipa` & `Lively-Music-macOS.zip` via GitHub Actions (`.github/workflows/build-apple.yml` on `macos-latest`) and attached automatically to GitHub Releases.
+- **Android (`Lively-Music-v2.2.1.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
+- **Windows PC (`Lively-Music-PC-v2.2.1-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
+- **iOS / iPadOS / macOS (`apple/`)** — SwiftUI multiplatform app with full zero-login parity (artwork, seek scrubber, ±10s seek, shuffle/repeat, remaining queue duration, queue history, search history with `×` remove, library filter & sort, playlists CRUD, Replay stats, 3-level nested Settings, source diagnostics, sleep timer with end-of-song & fade-out, lock-screen controls, auto-scrolling synced lyrics with offset & sharing, track/audio info sheet, macOS volume slider & keyboard shortcuts, GitHub auto-update checker). Built as unsigned `Lively-Music-iOS-unsigned.ipa` & `Lively-Music-macOS.zip` via GitHub Actions (`.github/workflows/build-apple.yml` on `macos-latest`) and attached automatically to GitHub Releases.
 
 ---
 
-## Features (`v2.2.0`)
+## Features (`v2.2.1`)
 
 - **Clean Header-Free Glassmorphism UI** — Removed the `"Lively Music"` banner headers; features swipeable Home carousel, double-tap cover art to Like, swipe left/right to skip tracks, swipe up/down mini/full player gestures, animated equalizer bars, and 6 glass themes.
 - **3-Level Nested Settings (`Category → Sub-Setting → Editor`)** — Zero direct editing on main or sub-object pages:

@@ -5,9 +5,15 @@ on:
   release:
     types: [published]
   push:
+    branches:
+      - main
     paths:
       - "apple/**"
       - ".github/workflows/build-apple.yml"
+
+concurrency:
+  group: build-apple-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write

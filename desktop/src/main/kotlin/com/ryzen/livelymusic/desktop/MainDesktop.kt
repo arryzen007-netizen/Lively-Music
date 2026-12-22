@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -319,7 +320,7 @@ private fun DesktopAppRoot(
     val replayStats by store.replayStats.collectAsState()
     var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
     var updateState by remember { mutableStateOf(UpdateCheckState()) }
-    val currentPcVersion = "2.2.0"
+    val currentPcVersion = "2.2.1"
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -841,11 +842,48 @@ private fun DesktopAppRoot(
             AnimatedVisibility(visible = showFullPlayer && playerState.currentTrack != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                 playerState.currentTrack?.let { tr ->
                     var tabMode by remember { mutableIntStateOf(0) }
+                    var showTrackInfoDialog by remember { mutableStateOf(false) }
+                    if (showTrackInfoDialog) {
+                        val genreLabel = remember(tr.id) { OnlineMusicSource.inferLocalGenre(tr) ?: "General" }
+                        Dialog(onDismissRequest = { showTrackInfoDialog = false }) {
+                            DesktopGlassBox(modifier = Modifier.width(420.dp), shape = RoundedCornerShape(26.dp), accentTint = colors.emeraldGlow) {
+                                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Track & Audio Info", color = colors.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    Text(tr.title, color = colors.emeraldGlow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text(tr.artist, color = colors.textSecondary, fontSize = 12.sp)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    val infoRows = listOfNotNull(
+                                        tr.album.takeIf { it.isNotBlank() }?.let { "Album" to it },
+                                        "Genre" to genreLabel,
+                                        "Quality" to (if (playerState.streamBitrateKbps > 0) "${playerState.streamBitrateKbps} kbps" else audioQuality.label),
+                                        playerState.streamMimeType.substringAfter("/").uppercase().takeIf { it.isNotBlank() }?.let { "Codec" to it },
+                                        "Duration" to formatDurationMs(playerState.durationMs.coerceAtLeast(tr.durationMs)),
+                                        "Source" to (if (playerState.isCachedOrOffline) "Offline App Storage" else playerState.streamSourceTag.ifBlank { tr.source.name }),
+                                    )
+                                    infoRows.forEach { (k, v) ->
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(k, color = colors.textMuted, fontSize = 12.sp)
+                                            Text(v, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        TextButton(onClick = {
+                                            copyToClipboard("${tr.title} — ${tr.artist}\n($genreLabel, ${if (playerState.streamBitrateKbps > 0) "${playerState.streamBitrateKbps} kbps" else audioQuality.shortBadge}) • Lively Music", "Track info copied")
+                                        }) { Text("Copy Info", color = colors.cyanPrism) }
+                                        TextButton(onClick = { showTrackInfoDialog = false }) { Text("Close", color = colors.textSecondary) }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     DesktopGlassBox(modifier = Modifier.fillMaxSize().padding(18.dp), shape = RoundedCornerShape(30.dp), useContentBlur = true, accentTint = colors.emeraldGlow) {
                         Column(modifier = Modifier.fillMaxSize().padding(22.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { showFullPlayer = false }) { Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close", tint = colors.textPrimary, modifier = Modifier.size(30.dp)) }
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { showTrackInfoDialog = true }.padding(vertical = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
                                     Text("APP CREATED BY RYZEN", color = colors.emeraldGlow, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                     Text(
                                         buildString {
@@ -890,11 +928,17 @@ private fun DesktopAppRoot(
                                     )
                                     1 -> {
                                         val lyrics = playerState.lyrics
+                                        val lyricsListState = rememberLazyListState()
                                         val offsetMs = playerPrefs.lyricsOffsetMs
                                         val adjPos = (playerState.positionMs + offsetMs).coerceAtLeast(0L)
                                         val activeIdx = remember(lyrics, adjPos) {
                                             val s = lyrics?.syncedLines.orEmpty()
                                             if (s.isEmpty()) -1 else s.indexOfLast { it.timeMs <= adjPos }.coerceAtLeast(0)
+                                        }
+                                        LaunchedEffect(activeIdx) {
+                                            if (activeIdx >= 2) {
+                                                lyricsListState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
+                                            }
                                         }
                                         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp)) {
                                             if (lyrics != null) {
@@ -937,7 +981,7 @@ private fun DesktopAppRoot(
                                                     Text("No synced lyrics found for this track yet.", color = colors.textSecondary)
                                                 }
                                             } else {
-                                                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                LazyColumn(state = lyricsListState, modifier = Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                                     if (lyrics.syncedLines.isNotEmpty()) {
                                                         itemsIndexed(lyrics.syncedLines) { idx, line ->
                                                             val active = idx == activeIdx
@@ -1677,7 +1721,7 @@ private fun PcNestedSettingsScreen(
                                     if (logoPainter != null) Image(painter = logoPainter, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text("App created by ryzen", color = colors.emeraldGlow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("Version 2.2.0 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
+                                    Text("Version 2.2.1 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }

@@ -151,6 +151,7 @@ fun NowPlayingOverlay(
     val dlProgress = downloadProgress[track.id]
     var modeTab by remember { mutableIntStateOf(0) } // 0 = Artwork, 1 = Lyrics, 2 = Queue
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showTrackInfoDialog by remember { mutableStateOf(false) }
     var showHeartBurst by remember { mutableStateOf(false) }
 
     LaunchedEffect(showHeartBurst) {
@@ -242,7 +243,11 @@ fun NowPlayingOverlay(
                     )
                 }
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showTrackInfoDialog = true }
+                        .padding(vertical = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -349,7 +354,24 @@ fun NowPlayingOverlay(
             ) {
                 when (modeTab) {
                     0 -> {
-                        LivelyGlassBox(
+                        Box(contentAlignment = Alignment.Center) {
+                            if (playerPrefs.driftingAmbientGradient && playerState.isPlaying) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(316.dp)
+                                        .background(
+                                            Brush.radialGradient(
+                                                colors = listOf(
+                                                    LivelyPalette.EmeraldGlow.copy(alpha = 0.24f),
+                                                    LivelyPalette.CyanPrism.copy(alpha = 0.12f),
+                                                    Color.Transparent,
+                                                ),
+                                            ),
+                                            shape = CircleShape,
+                                        ),
+                                )
+                            }
+                            LivelyGlassBox(
                             shape = RoundedCornerShape(32.dp),
                             accentTint = LivelyPalette.CyanPrism,
                             modifier = Modifier
@@ -428,6 +450,7 @@ fun NowPlayingOverlay(
                                     )
                                 }
                             }
+                        }
                         }
                     }
 
@@ -678,6 +701,63 @@ fun NowPlayingOverlay(
                             contentDescription = "Repeat",
                             tint = if (playerState.repeatMode != RepeatMode.OFF) LivelyPalette.EmeraldGlow else LivelyPalette.TextSecondary,
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTrackInfoDialog) {
+        val genreLabel = remember(track.id) {
+            com.ryzen.livelymusic.data.source.OnlineMusicSource.inferLocalGenre(track) ?: "General"
+        }
+        Dialog(onDismissRequest = { showTrackInfoDialog = false }) {
+            LivelyGlassBox(
+                shape = RoundedCornerShape(28.dp),
+                accentTint = LivelyPalette.EmeraldGlow,
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Track & Audio Info", color = LivelyPalette.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(track.title, color = LivelyPalette.EmeraldGlow, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(track.artist, color = LivelyPalette.TextSecondary, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val rows = listOfNotNull(
+                        track.album.takeIf { it.isNotBlank() }?.let { "Album" to it },
+                        "Genre" to genreLabel,
+                        "Quality" to (if (playerState.streamBitrateKbps > 0) "${playerState.streamBitrateKbps} kbps" else audioQuality.label),
+                        playerState.streamMimeType.substringAfter("/").uppercase().takeIf { it.isNotBlank() }?.let { "Codec" to it },
+                        "Duration" to formatDurationMs(playerState.durationMs.coerceAtLeast(track.durationMs)),
+                        "Source" to (if (playerState.isCachedOrOffline || isDownloaded) "Offline App Storage" else playerState.streamSourceTag.ifBlank { track.source.name }),
+                    )
+                    rows.forEach { (k, v) ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(k, color = LivelyPalette.TextMuted, fontSize = 12.sp)
+                            Text(v, color = LivelyPalette.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = {
+                            val shareText = "${track.title} — ${track.artist}\n(${genreLabel}, ${if (playerState.streamBitrateKbps > 0) "${playerState.streamBitrateKbps} kbps" else audioQuality.shortBadge}) • Lively Music"
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Share Track Info"))
+                        }) {
+                            Text("Share", color = LivelyPalette.CyanPrism)
+                        }
+                        if (track.source == TrackSource.ONLINE) {
+                            TextButton(onClick = {
+                                showTrackInfoDialog = false
+                                onStartRadio(track)
+                            }) {
+                                Text("Radio", color = LivelyPalette.EmeraldGlow)
+                            }
+                        }
+                        TextButton(onClick = { showTrackInfoDialog = false }) {
+                            Text("Close", color = LivelyPalette.TextSecondary)
+                        }
                     }
                 }
             }

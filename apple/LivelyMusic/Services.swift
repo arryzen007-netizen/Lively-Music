@@ -159,7 +159,7 @@ final class MusicAPIService {
         let start = Date()
         do {
             var req = URLRequest(url: url)
-            req.setValue("LivelyMusic/2.2.0 (ryzen)", forHTTPHeaderField: "User-Agent")
+            req.setValue("LivelyMusic/2.2.1 (ryzen)", forHTTPHeaderField: "User-Agent")
             let (_, resp) = try await session.data(for: req)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let ms = Int(Date().timeIntervalSince(start) * 1000)
@@ -173,7 +173,7 @@ final class MusicAPIService {
     func checkLatestUpdate() async -> UpdateInfo? {
         guard let url = URL(string: "https://api.github.com/repos/arryzen007-netizen/Lively-Music/releases/latest") else { return nil }
         var req = URLRequest(url: url)
-        req.setValue("LivelyMusic/2.2.0 (ryzen)", forHTTPHeaderField: "User-Agent")
+        req.setValue("LivelyMusic/2.2.1 (ryzen)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -270,7 +270,7 @@ final class MusicAPIService {
         guard let qt = "\(title) \(artist)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
               let url = URL(string: "https://lrclib.net/api/search?q=\(qt)") else { return nil }
         var req = URLRequest(url: url)
-        req.setValue("LivelyMusic/2.2.0 (ryzen)", forHTTPHeaderField: "User-Agent")
+        req.setValue("LivelyMusic/2.2.1 (ryzen)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
@@ -294,7 +294,7 @@ final class MusicAPIService {
               let et = title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "https://api.lyrics.ovh/v1/\(ea)/\(et)") else { return nil }
         var req = URLRequest(url: url)
-        req.setValue("LivelyMusic/2.2.0 (ryzen)", forHTTPHeaderField: "User-Agent")
+        req.setValue("LivelyMusic/2.2.1 (ryzen)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

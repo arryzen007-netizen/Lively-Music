@@ -7,7 +7,7 @@ import MediaPlayer
 
 @MainActor
 final class PlayerViewModel: ObservableObject {
-    static let appVersion = "2.2.0"
+    static let appVersion = "2.2.1"
 
     @Published var homeTracks: [Track] = []
     @Published var recommendedTracks: [Track] = []
