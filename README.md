@@ -2,19 +2,19 @@
 
 > **App created by ryzen**
 
-> **⚠️ IMPORTANT INSTALL NOTE (`v2.1.3` Android):**  
-> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.4.0` / `v2.1.0` / `v2.1.1` / `v2.1.2`) on your phone before installing **`Lively-Music-v2.1.3.apk`**.
+> **⚠️ IMPORTANT INSTALL NOTE (`v2.1.4` Android):**  
+> Please **uninstall any older Android version** (`v1.0.0` / `v1.1.0` / `v1.2.0` / `v1.3.0` / `v1.4.0` / `v2.1.0` / `v2.1.1` / `v2.1.2` / `v2.1.3`) on your phone before installing **`Lively-Music-v2.1.4.apk`**.
 
 ---
 
-## Platforms Included (`v2.1.3`)
+## Platforms Included (`v2.1.4`)
 
-- **Android (`Lively-Music-v2.1.3.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
-- **Windows PC (`Lively-Music-PC-v2.1.3-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
+- **Android (`Lively-Music-v2.1.4.apk`)** — Native Kotlin + Jetpack Compose + Media3 ExoPlayer
+- **Windows PC (`Lively-Music-PC-v2.1.4-win64.zip`)** — Standalone Compose Desktop `.exe` + VLCJ audio/EQ/crossfade engine *(requires 64-bit VLC installed on PC)*
 
 ---
 
-## Features (`v2.1.3`)
+## Features (`v2.1.4`)
 
 - **Clean Header-Free Glassmorphism UI** — Removed the `"Lively Music"` banner headers; features swipeable Home carousel, double-tap cover art to Like, swipe left/right to skip tracks, swipe up/down mini/full player gestures, animated equalizer bars, and 6 glass themes.
 - **3-Level Nested Settings (`Category → Sub-Setting → Editor`)** — Zero direct editing on main or sub-object pages:

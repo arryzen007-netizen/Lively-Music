@@ -130,7 +130,7 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 val url = "https://musicbrainz.org/ws/2/artist/?query=artist:$enc&fmt=json&limit=1"
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "LivelyMusic/2.1.3 (ryzen)")
+                    .header("User-Agent", "LivelyMusic/2.1.4 (ryzen)")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching null

@@ -11,6 +11,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -47,6 +48,7 @@ class LivelyPlaybackService : MediaSessionService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
+    private var basePlayer: ExoPlayer? = null
     private var fadeOutPlayer: ExoPlayer? = null
     private var fadeJob: Job? = null
 
@@ -89,6 +91,7 @@ class LivelyPlaybackService : MediaSessionService() {
                     },
                 )
             }
+        basePlayer = player
 
         fadeOutPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
@@ -117,7 +120,45 @@ class LivelyPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        val sessionPlayer = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands(): Player.Commands =
+                super.getAvailableCommands().buildUpon()
+                    .addAll(
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                    )
+                    .build()
+
+            override fun isCommandAvailable(command: Int): Boolean =
+                command == Player.COMMAND_SEEK_TO_NEXT ||
+                    command == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ||
+                    command == Player.COMMAND_SEEK_TO_PREVIOUS ||
+                    command == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ||
+                    super.isCommandAvailable(command)
+
+            override fun hasNextMediaItem(): Boolean = true
+            override fun hasPreviousMediaItem(): Boolean = true
+
+            override fun seekToNext() {
+                app.playbackController.skipNext()
+            }
+
+            override fun seekToNextMediaItem() {
+                app.playbackController.skipNext()
+            }
+
+            override fun seekToPrevious() {
+                app.playbackController.skipPrevious()
+            }
+
+            override fun seekToPreviousMediaItem() {
+                app.playbackController.skipPrevious()
+            }
+        }
+
+        mediaSession = MediaSession.Builder(this, sessionPlayer)
             .setSessionActivity(launchIntent)
             .build()
     }
@@ -151,7 +192,7 @@ class LivelyPlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     private fun applyPlaybackSettingsInternal(speed: Float, skipSilence: Boolean) {
         Handler(Looper.getMainLooper()).post {
-            val player = mediaSession?.player as? ExoPlayer ?: return@post
+            val player = basePlayer ?: return@post
             player.playbackParameters = PlaybackParameters(speed.coerceIn(0.5f, 2.0f))
             player.skipSilenceEnabled = skipSilence
         }
@@ -172,10 +213,11 @@ class LivelyPlaybackService : MediaSessionService() {
         fadeOutPlayer = null
         (application as? LivelyMusicApp)?.audioEffectsManager?.releaseEffects()
         mediaSession?.run {
-            player.release()
             release()
             mediaSession = null
         }
+        basePlayer?.release()
+        basePlayer = null
         super.onDestroy()
     }
 }
