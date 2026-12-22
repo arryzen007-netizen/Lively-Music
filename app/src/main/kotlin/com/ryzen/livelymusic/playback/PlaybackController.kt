@@ -153,6 +153,15 @@ class PlaybackController(
         startIndexInQueue(idx, queue, useCrossfade = false)
     }
 
+    /**
+     * Immediately plays a song chosen from Search and replaces the upcoming queue
+     * with a genre + vibe radio (excluding tracks with matching names/titles).
+     */
+    fun playTrackWithRadio(track: Track) {
+        startIndexInQueue(0, listOf(track), useCrossfade = false)
+        startRadioFromTrack(track)
+    }
+
     fun enqueueNext(track: Track) {
         val current = _uiState.value
         if (current.currentTrack == null) {

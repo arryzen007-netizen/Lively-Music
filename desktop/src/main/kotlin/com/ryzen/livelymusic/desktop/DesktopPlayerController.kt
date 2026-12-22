@@ -157,6 +157,15 @@ class DesktopPlayerController(
         startIndex(idx, queue, crossfade = false)
     }
 
+    /**
+     * Immediately plays a song chosen from Search and builds a genre + vibe radio
+     * queue behind it (never matching the song's title/name).
+     */
+    fun playTrackWithRadio(track: Track) {
+        startIndex(0, listOf(track), crossfade = false)
+        startRadioFromTrack(track)
+    }
+
     fun enqueueNext(track: Track) {
         val cur = _uiState.value
         if (cur.currentTrack == null) {

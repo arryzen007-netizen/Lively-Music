@@ -92,6 +92,23 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
             "Pop" to listOf("global pop hits", "top english pop songs", "pop chart hits"),
         )
 
+        private val VIBE_RULES: List<Pair<String, List<String>>> = listOf(
+            "Sad" to listOf("sad", "heartbreak", "bewafa", "dard", "alone", "broken", "yaad", "tanha", "rona", "cry", "miss you", "judai"),
+            "Romantic" to listOf("romantic", "love", "pyar", "ishq", "dil", "mohabbat", "crush", "valentine", "couple", "jaan", "tere", "meri"),
+            "Party" to listOf("party", "dj", "dance", "club", "bhangra", "patola", "nach", "banger", "wedding", "shaadi", "festival"),
+            "Attitude" to listOf("badmashi", "gangster", "attitude", "jaat", "don", "mafia", "kutta", "gun", "swag", "boss", "flex", "drill", "trap"),
+            "Workout" to listOf("gym", "workout", "beast", "power", "motivation", "pump", "running", "hard", "phonk", "hype"),
+            "Chill" to listOf("lofi", "lo-fi", "chill", "slowed", "reverb", "midnight", "late night", "soft", "acoustic", "calm", "sleep", "rain"),
+            "Devotional" to listOf("bhajan", "aarti", "chalisa", "mantra", "devotional", "kirtan", "shiv", "hanuman", "krishna"),
+        )
+
+        fun inferLocalVibe(track: Track): String? {
+            val haystack = "${track.album} ${track.title}".lowercase()
+            return VIBE_RULES.firstOrNull { (_, keywords) ->
+                keywords.any { kw -> haystack.contains(kw) }
+            }?.first
+        }
+
         fun inferLocalGenre(track: Track): String? {
             val haystack = "${track.album} ${track.artist} ${track.title}".lowercase()
             return GENRE_RULES.firstOrNull { (_, keywords) ->
@@ -113,7 +130,7 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 val url = "https://musicbrainz.org/ws/2/artist/?query=artist:$enc&fmt=json&limit=1"
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "LivelyMusic/2.1.2 (ryzen)")
+                    .header("User-Agent", "LivelyMusic/2.1.3 (ryzen)")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@runCatching null
@@ -153,11 +170,26 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
         limit: Int = 20,
     ): List<Track> = withContext(Dispatchers.IO) {
         val genre = detectGenreForTrack(seed)
-        val queries = GENRE_QUERIES[genre] ?: listOf("$genre hits", "$genre songs")
-        val seedTitleKey = seed.title.lowercase().replace(Regex("[^a-z0-9]"), "").take(18)
+        val vibe = inferLocalVibe(seed)
+        val baseQueries = GENRE_QUERIES[genre] ?: listOf("$genre hits", "$genre songs")
+        val queries = buildList {
+            if (!vibe.isNullOrBlank()) {
+                add("$genre $vibe songs")
+                add("$genre $vibe hits")
+            }
+            addAll(baseQueries.shuffled().take(2))
+        }.distinct().take(3)
+
+        val seedNorm = seed.title
+            .replace(Regex("\\s*[\\[(].*?[\\])]"), "")
+            .lowercase()
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val seedTokens = seedNorm.split(" ").filter { it.length >= 3 }.toSet()
 
         val collected = mutableListOf<Track>()
-        for (q in queries.shuffled().take(2)) {
+        for (q in queries) {
             val res = if (genre == "Electronic") {
                 hqCatalog.searchAudiusTracks(q, limit = 12) +
                     hqCatalog.searchSaavnTracks(q, limit = 10)
@@ -171,8 +203,24 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
             .distinctBy { it.id }
             .filter { cand ->
                 if (cand.id == seed.id || cand.id in excludeIds) return@filter false
-                val candTitleKey = cand.title.lowercase().replace(Regex("[^a-z0-9]"), "").take(18)
-                seedTitleKey.length < 3 || candTitleKey != seedTitleKey
+                val candNorm = cand.title
+                    .replace(Regex("\\s*[\\[(].*?[\\])]"), "")
+                    .lowercase()
+                    .replace(Regex("[^a-z0-9 ]"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+                if (seedNorm.length >= 3 && (candNorm == seedNorm || candNorm.contains(seedNorm) || seedNorm.contains(candNorm))) {
+                    return@filter false
+                }
+                if (seedTokens.isNotEmpty()) {
+                    val candTokens = candNorm.split(" ").filter { it.length >= 3 }.toSet()
+                    if (candTokens.isNotEmpty()) {
+                        val overlap = candTokens.intersect(seedTokens).size.toFloat() /
+                            candTokens.union(seedTokens).size.toFloat()
+                        if (overlap >= 0.55f) return@filter false
+                    }
+                }
+                true
             }
             .shuffled()
             .take(limit)

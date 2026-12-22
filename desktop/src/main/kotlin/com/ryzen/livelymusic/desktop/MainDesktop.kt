@@ -297,7 +297,7 @@ private fun DesktopAppRoot(
     val replayStats by store.replayStats.collectAsState()
     var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
     var updateState by remember { mutableStateOf(UpdateCheckState()) }
-    val currentPcVersion = "2.1.2"
+    val currentPcVersion = "2.1.3"
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -583,7 +583,7 @@ private fun DesktopAppRoot(
                                 } else {
                                     LazyColumn(contentPadding = PaddingValues(bottom = bottomPad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(searchResults, key = { it.id }) { t ->
-                                            PcTrackRow(httpClient, t, t.id == playerState.currentTrack?.id, t.id in likedIds, t.id in downloadedIds, dlProgress[t.id], { player.playTrack(t, searchResults) }, { store.toggleLike(t) }, { downloader.downloadTrack(t) }, { playlistTarget = t })
+                                            PcTrackRow(httpClient, t, t.id == playerState.currentTrack?.id, t.id in likedIds, t.id in downloadedIds, dlProgress[t.id], { player.playTrackWithRadio(t) }, { store.toggleLike(t) }, { downloader.downloadTrack(t) }, { playlistTarget = t })
                                         }
                                     }
                                 }
@@ -1620,7 +1620,7 @@ private fun PcNestedSettingsScreen(
                                     if (logoPainter != null) Image(painter = logoPainter, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text("App created by ryzen", color = colors.emeraldGlow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("Version 2.1.2 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
+                                    Text("Version 2.1.3 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }

@@ -261,8 +261,8 @@ private fun LivelyMusicRoot(viewModel: MainViewModel = viewModel()) {
                         onSubmitSearch = viewModel::submitSearch,
                         onSelectFilter = viewModel::selectSearchFilter,
                         onClearHistory = viewModel.libraryStore::clearSearchHistory,
-                        onPlayTrack = { track, queue ->
-                            viewModel.playbackController.playTrack(track, queue)
+                        onPlayTrack = { track, _ ->
+                            viewModel.playbackController.playTrackWithRadio(track)
                         },
                         onToggleLike = viewModel.libraryStore::toggleLike,
                         onDownloadTrack = viewModel.downloadManager::downloadTrack,
