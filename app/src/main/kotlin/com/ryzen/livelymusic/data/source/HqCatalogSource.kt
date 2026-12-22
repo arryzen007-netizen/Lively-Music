@@ -133,25 +133,27 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             if (!cached.isNullOrEmpty()) {
                 return@withContext rankStreamsByQuality(cached, quality)
             }
-            val refreshed = searchSaavnTracks("${track.title} ${track.artist}", limit = 6)
-            val exact = refreshed.firstOrNull { it.id == track.id } ?: refreshed.firstOrNull()
+            val refreshed = searchSaavnTracks("${track.title} ${track.artist}", limit = 8)
+            val exact = refreshed.firstOrNull { it.id == track.id }
+                ?: findConfidentMatch(track.title, track.artist, track.durationMs, refreshed, matchToleranceSec)
             val streams = exact?.let { streamCache[it.id] }
             if (!streams.isNullOrEmpty()) {
                 return@withContext rankStreamsByQuality(streams, quality)
             }
+            return@withContext emptyList()
         }
         val cleanTitle = cleanQueryPart(track.title)
         val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
 
-        val pass1 = searchSaavnTracks("$cleanTitle $cleanArtist".trim(), limit = 6)
-        findConfidentMatch(track.title, cleanArtist, track.durationMs, pass1, matchToleranceSec)?.let { best ->
+        val pass1 = searchSaavnTracks("$cleanTitle $cleanArtist".trim(), limit = 8)
+        findConfidentMatch(track.title, track.artist, track.durationMs, pass1, matchToleranceSec)?.let { best ->
             streamCache[best.id]?.let { tiers ->
                 return@withContext rankStreamsByQuality(tiers, quality)
             }
         }
         if (cleanTitle.length >= 3) {
-            val pass2 = searchSaavnTracks(cleanTitle, limit = 6)
-            findConfidentMatch(track.title, cleanArtist, track.durationMs, pass2, matchToleranceSec)?.let { best ->
+            val pass2 = searchSaavnTracks(cleanTitle, limit = 8)
+            findConfidentMatch(track.title, track.artist, track.durationMs, pass2, matchToleranceSec)?.let { best ->
                 streamCache[best.id]?.let { tiers ->
                     return@withContext rankStreamsByQuality(tiers, quality)
                 }
@@ -176,9 +178,8 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
             )
         }
         val cleanTitle = cleanQueryPart(track.title)
-        val cleanArtist = cleanQueryPart(track.artist.split(",").firstOrNull().orEmpty())
-        val matches = searchAudiusTracks(cleanTitle, limit = 4)
-        val best = findConfidentMatch(track.title, cleanArtist, track.durationMs, matches, matchToleranceSec)
+        val matches = searchAudiusTracks(cleanTitle, limit = 6)
+        val best = findConfidentMatch(track.title, track.artist, track.durationMs, matches, matchToleranceSec)
         if (best != null && best.streamPageUrl.startsWith("audius://")) {
             val id = best.streamPageUrl.removePrefix("audius://")
             return@withContext listOf(
@@ -206,43 +207,103 @@ class HqCatalogSource(private val httpClient: OkHttpClient) {
         resolveElectronicStreams(track, matchToleranceSec)
     }
 
+    companion object {
+        private val VERSION_MODIFIERS = setOf(
+            "remix", "slowed", "reverb", "lofi", "cover", "karaoke",
+            "instrumental", "live", "acoustic", "mashup", "ringtone",
+            "sped", "unplugged", "dj", "nightcore", "8d",
+        )
+
+        fun isStrictTrackMatch(
+            sourceTitle: String,
+            sourceArtist: String,
+            sourceDurationMs: Long,
+            candidate: Track,
+            matchToleranceSec: Int = 8,
+        ): Boolean {
+            val rawSrcTitle = sourceTitle.lowercase()
+            val rawCandTitle = candidate.title.lowercase()
+
+            // Version modifiers (remix / slowed / lofi / cover / karaoke / live / etc.) must match
+            val srcMods = VERSION_MODIFIERS.filter { Regex("\\b$it\\b").containsMatchIn(rawSrcTitle) }.toSet()
+            val candMods = VERSION_MODIFIERS.filter { Regex("\\b$it\\b").containsMatchIn(rawCandTitle) }.toSet()
+            if (srcMods != candMods) return false
+
+            val srcNorm = normWords(stripNoise(sourceTitle))
+            val candNorm = normWords(stripNoise(candidate.title))
+            if (srcNorm.isBlank() || candNorm.isBlank()) return false
+
+            val srcTokens = srcNorm.split(" ").filter { it.length >= 2 }.toSet()
+            val candTokens = candNorm.split(" ").filter { it.length >= 2 }.toSet()
+            val exactTitle = candNorm == srcNorm
+            val jaccard = if (srcTokens.isEmpty() || candTokens.isEmpty()) 0f else {
+                val inter = srcTokens.intersect(candTokens).size.toFloat()
+                val union = srcTokens.union(candTokens).size.toFloat()
+                inter / union
+            }
+            // Also handle "Artist - Song Title" format in video titles
+            val dashPart = sourceTitle.substringAfter("-", missingDelimiterValue = "").trim()
+            val dashNorm = if (dashPart.isNotBlank()) normWords(stripNoise(dashPart)) else ""
+            val titleMatch = exactTitle ||
+                (dashNorm.isNotBlank() && candNorm == dashNorm) ||
+                jaccard >= 0.80f
+            if (!titleMatch) return false
+
+            // Duration check
+            val toleranceMs = matchToleranceSec.coerceIn(2, 30) * 1000L
+            if (sourceDurationMs > 0L && candidate.durationMs > 0L &&
+                abs(candidate.durationMs - sourceDurationMs) > toleranceMs
+            ) {
+                return false
+            }
+
+            // Artist check (required whenever both sides have a known artist)
+            val srcArtistNorm = normWords(stripNoise(sourceArtist.split(",").firstOrNull().orEmpty()))
+            val candArtistNorm = normWords(stripNoise(candidate.artist))
+            val hasSrcArtist = srcArtistNorm.length >= 2 &&
+                !srcArtistNorm.contains("unknown artist") &&
+                !srcArtistNorm.contains("local artist")
+            val hasCandArtist = candArtistNorm.length >= 2 &&
+                !candArtistNorm.contains("unknown artist")
+            if (hasSrcArtist && hasCandArtist) {
+                val srcArtistTokens = srcArtistNorm.split(" ").filter { it.length >= 3 }.toSet()
+                val candArtistTokens = candArtistNorm.split(" ").filter { it.length >= 3 }.toSet()
+                val srcRawNorm = normWords(stripNoise(sourceTitle))
+                val artistOverlap = candArtistTokens.any { it in srcArtistTokens } ||
+                    candArtistTokens.any { srcRawNorm.contains(it) } ||
+                    srcArtistNorm == candArtistNorm ||
+                    candArtistNorm.contains(srcArtistNorm) ||
+                    srcArtistNorm.contains(candArtistNorm)
+                if (!artistOverlap) return false
+            }
+
+            return true
+        }
+
+        private fun stripNoise(raw: String): String =
+            raw.replace(Regex("\\s*[\\[(].*?[\\])]"), "")
+                .replace(Regex("\\b(official|video|music|lyrics?|audio|full|song|new|latest|hd|4k|visualizer|mp3|320\\s*kbps)\\b", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s*-\\s*(topic|vevo).*$", RegexOption.IGNORE_CASE), "")
+                .trim()
+
+        private fun normWords(raw: String): String =
+            raw.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+    }
+
     private fun findConfidentMatch(
         rawSourceTitle: String,
-        cleanArtist: String,
+        rawSourceArtist: String,
         targetDurationMs: Long,
         candidates: List<Track>,
         matchToleranceSec: Int = 8,
-    ): Track? {
-        if (candidates.isEmpty()) return null
-        val sourceNorm = normalizeWords(cleanQueryPart(rawSourceTitle))
-        val sourceTokens = sourceNorm.split(" ").filter { it.length >= 2 }.toSet()
-        val aNorm = normalizeWords(cleanArtist)
-        val toleranceMs = (matchToleranceSec.coerceIn(2, 30) * 1000L)
-
-        return candidates.firstOrNull { cand ->
-            val cTitle = normalizeWords(cleanQueryPart(cand.title))
-            val cTokens = cTitle.split(" ").filter { it.length >= 2 }.toSet()
-            if (cTokens.isEmpty() || sourceTokens.isEmpty()) return@firstOrNull false
-
-            val overlap = cTokens.intersect(sourceTokens).size.toFloat() / cTokens.size.coerceAtLeast(1)
-            val titleMatch = cTitle == sourceNorm ||
-                sourceNorm.contains(cTitle) ||
-                cTitle.contains(sourceNorm) ||
-                overlap >= 0.70f
-            if (!titleMatch) return@firstOrNull false
-
-            val cArtist = normalizeWords(cleanQueryPart(cand.artist))
-            val artistTokens = cArtist.split(" ").filter { it.length >= 3 }
-            val artistInSourceOrUploader = artistTokens.any { tok ->
-                sourceNorm.contains(tok) || aNorm.contains(tok)
-            } || (aNorm.isNotBlank() && cArtist.contains(aNorm))
-
-            val durationClose = targetDurationMs <= 0L || cand.durationMs <= 0L ||
-                abs(cand.durationMs - targetDurationMs) <= toleranceMs
-
-            (artistInSourceOrUploader && durationClose) ||
-                (cTitle == sourceNorm && durationClose)
-        }
+    ): Track? = candidates.firstOrNull { cand ->
+        isStrictTrackMatch(
+            sourceTitle = rawSourceTitle,
+            sourceArtist = rawSourceArtist,
+            sourceDurationMs = targetDurationMs,
+            candidate = cand,
+            matchToleranceSec = matchToleranceSec,
+        )
     }
 
     internal fun rankStreamsByQuality(

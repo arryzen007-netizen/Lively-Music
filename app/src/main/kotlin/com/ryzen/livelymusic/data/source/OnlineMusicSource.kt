@@ -386,12 +386,24 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
             .ifEmpty { AudioSourceId.entries.filter { it != AudioSourceId.CUSTOM_SERVER } }
         val tolSec = sourcesConfig.matchToleranceSec.coerceIn(2, 30)
 
+        // 0. Always try the track's own native source ID first so the audio strictly matches its title
+        if (track.streamPageUrl.startsWith("audius://") && AudioSourceId.HQ_ELECTRONIC in activeOrder) {
+            runCatching { hqCatalog.resolveElectronicStreams(track, tolSec) }
+                .onSuccess { if (it.isNotEmpty()) return@withContext it }
+                .onFailure { lastError = it }
+        } else if (track.id.startsWith("hq:") && AudioSourceId.HQ_PRIMARY in activeOrder) {
+            runCatching { hqCatalog.resolvePrimaryCatalogStreams(track, quality, tolSec) }
+                .onSuccess { if (it.isNotEmpty()) return@withContext it }
+                .onFailure { lastError = it }
+        }
+
         for (sourceId in activeOrder) {
             when (sourceId) {
                 AudioSourceId.HQ_PRIMARY -> {
-                    val shouldCheck = track.id.startsWith("hq:") ||
-                        quality == AudioQualityPref.HIGH ||
-                        quality == AudioQualityPref.HIGH_256
+                    val shouldCheck = !track.streamPageUrl.startsWith("audius://") &&
+                        (track.id.startsWith("hq:") ||
+                            quality == AudioQualityPref.HIGH ||
+                            quality == AudioQualityPref.HIGH_256)
                     if (shouldCheck) {
                         runCatching { hqCatalog.resolvePrimaryCatalogStreams(track, quality, tolSec) }
                             .onSuccess { candidates.addAll(it) }
@@ -408,8 +420,16 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                 AudioSourceId.VIDEO_STREAM -> {
                     val videoUrl = track.streamPageUrl.takeIf { it.startsWith("http") }
                         ?: if (candidates.isEmpty()) {
-                            searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
-                                .firstOrNull()?.streamPageUrl
+                            val searchCandidates = searchYouTubeOnly("${track.title} ${track.artist}", songsOnly = true)
+                            searchCandidates.firstOrNull { cand ->
+                                HqCatalogSource.isStrictTrackMatch(
+                                    sourceTitle = track.title,
+                                    sourceArtist = track.artist,
+                                    sourceDurationMs = track.durationMs,
+                                    candidate = cand,
+                                    matchToleranceSec = tolSec.coerceAtLeast(10),
+                                )
+                            }?.streamPageUrl
                         } else null
 
                     if (!videoUrl.isNullOrBlank()) {
@@ -472,7 +492,14 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
                     if (url.isNotBlank() && candidates.isEmpty()) {
                         val srvMatch = runCatching {
                             listCustomServerTracks(url, sourcesConfig.customServerLabel)
-                                .firstOrNull { it.title.contains(track.title.take(18), ignoreCase = true) }
+                                .firstOrNull { cand ->
+                                    HqCatalogSource.isStrictTrackMatch(
+                                        sourceTitle = track.title,
+                                        sourceArtist = "",
+                                        sourceDurationMs = 0L,
+                                        candidate = cand,
+                                    )
+                                }
                         }.getOrNull()
                         if (srvMatch != null) {
                             candidates.add(

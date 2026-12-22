@@ -301,6 +301,9 @@ class DesktopPlayerController(
         playJob = scope.launch {
             runCatching {
                 val resolved = resolvePlayable(track)
+                if (!isActive || _uiState.value.currentTrack?.id != track.id) {
+                    return@runCatching
+                }
                 if (_uiState.value.queue.size == 1 && resolved.relatedTracks.isNotEmpty()) {
                     val merged = listOf(track) + resolved.relatedTracks.filterNot { it.id == track.id }
                     _uiState.value = _uiState.value.copy(queue = merged, currentIndex = 0)

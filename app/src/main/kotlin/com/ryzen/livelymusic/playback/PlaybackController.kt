@@ -286,6 +286,9 @@ class PlaybackController(
             runCatching {
                 val mc = ensureController()
                 val resolved = resolvePlayable(track)
+                if (!isActive || _uiState.value.currentTrack?.id != track.id) {
+                    return@runCatching
+                }
 
                 val metadata = MediaMetadata.Builder()
                     .setTitle(track.title)

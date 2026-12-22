@@ -215,26 +215,28 @@ class SpotifyImportRepository(
 
         if (candidates.isEmpty()) return null
 
-        val targetTitle = seed.title.lowercase()
-        val targetArtist = cleanArtist.lowercase()
+        val strictMatches = candidates.filter { cand ->
+            HqCatalogSource.isStrictTrackMatch(
+                sourceTitle = seed.title,
+                sourceArtist = cleanArtist,
+                sourceDurationMs = seed.durationMs,
+                candidate = cand,
+                matchToleranceSec = 12,
+            )
+        }
+        val bestPool = strictMatches.ifEmpty { return null }
 
-        return candidates.minByOrNull { candidate ->
-            var penalty = 0L
-            val candTitle = candidate.title.lowercase()
-            val candArtist = candidate.artist.lowercase()
-            if (!candTitle.contains(targetTitle) && !targetTitle.contains(candTitle)) {
-                penalty += 25_000L
-            }
-            if (targetArtist.isNotBlank() && !candArtist.contains(targetArtist) && !candTitle.contains(targetArtist)) {
-                penalty += 15_000L
-            }
+        val best = bestPool.minByOrNull { candidate ->
             if (seed.durationMs > 0L && candidate.durationMs > 0L) {
-                penalty += abs(candidate.durationMs - seed.durationMs)
+                abs(candidate.durationMs - seed.durationMs)
+            } else {
+                0L
             }
-            penalty
-        }?.copy(
-            // Preserve original artist/title if uploader name is noisy
-            artist = if (seed.artist.isNotBlank() && seed.artist != "Unknown Artist") seed.artist else candidates.first().artist,
+        } ?: return null
+
+        return best.copy(
+            // Preserve original artist metadata only when the matched song strictly matches title & duration
+            artist = if (seed.artist.isNotBlank() && seed.artist != "Unknown Artist") seed.artist else best.artist,
         )
     }
 
