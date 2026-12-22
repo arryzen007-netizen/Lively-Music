@@ -2,10 +2,15 @@ name: Build Apple Devices (iOS & macOS)
 
 on:
   workflow_dispatch:
+  release:
+    types: [published]
   push:
     paths:
       - "apple/**"
       - ".github/workflows/build-apple.yml"
+
+permissions:
+  contents: write
 
 jobs:
   build-ios-macos:
@@ -58,3 +63,22 @@ jobs:
         with:
           name: Lively-Music-macOS
           path: apple/build/Lively-Music-macOS.zip
+
+      - name: Attach Apple Builds to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' || true)"
+          fi
+          if [ -n "$TAG" ]; then
+            echo "Uploading Apple builds to release $TAG..."
+            gh release upload "$TAG" \
+              apple/build/Lively-Music-iOS-unsigned.ipa \
+              apple/build/Lively-Music-macOS.zip \
+              --clobber || true
+          else
+            echo "No release tag found; skipped release upload."
+          fi

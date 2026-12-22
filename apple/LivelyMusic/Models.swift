@@ -12,6 +12,31 @@ enum RepeatMode: String, Codable, CaseIterable {
     case off
     case all
     case one
+
+    var next: RepeatMode {
+        switch self {
+        case .off: return .all
+        case .all: return .one
+        case .one: return .off
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .off: return "repeat"
+        case .all: return "repeat"
+        case .one: return "repeat.1"
+        }
+    }
+}
+
+enum LibrarySortMode: String, Codable, CaseIterable, Identifiable {
+    case recent = "Recent"
+    case title = "Title"
+    case artist = "Artist"
+    case length = "Length"
+
+    var id: String { rawValue }
 }
 
 enum AudioQualityPref: String, Codable, CaseIterable, Identifiable {
@@ -74,6 +99,7 @@ struct Track: Identifiable, Codable, Hashable {
     var streamUrl: String = ""
     var streamPageUrl: String = ""
     var source: TrackSource = .online
+    var sourceTag: String = "Primary 320k"
 }
 
 struct LyricsLine: Identifiable, Hashable {
@@ -93,6 +119,7 @@ struct UserPlaylist: Identifiable, Codable, Hashable {
     var description: String = ""
     var trackIds: [String] = []
     var pinned: Bool = false
+    var createdAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
 }
 
 struct PlayerPreferences: Codable {
@@ -111,13 +138,25 @@ struct PlayerPreferences: Codable {
     var enablePrimaryCatalog: Bool = true
     var enableElectronicMirror: Bool = true
     var enableLyricsFallback: Bool = true
+    var qualityPref: AudioQualityPref = .ultra320
     var customServerUrl: String = ""
+    var volumePercent: Int = 100
+    var isMuted: Bool = false
+}
+
+struct SourceTestResult: Identifiable {
+    let id: String
+    let name: String
+    let ok: Bool
+    let latencyMs: Int
+    let detail: String
 }
 
 struct ReplayStats {
     var totalPlays: Int = 0
     var totalListenMs: Int64 = 0
     var uniqueTracksCount: Int = 0
+    var topGenres: [(String, Int)] = []
     var topArtists: [(String, Int)] = []
     var topTracks: [(Track, Int)] = []
 }
@@ -132,7 +171,21 @@ struct UpdateInfo {
 func formatDurationMs(_ ms: Int64) -> String {
     guard ms > 0 else { return "0:00" }
     let totalSec = ms / 1000
-    let mins = totalSec / 60
+    let hours = totalSec / 3600
+    let mins = (totalSec % 3600) / 60
     let secs = totalSec % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, mins, secs)
+    }
     return String(format: "%d:%02d", mins, secs)
+}
+
+func decodeHtmlEntities(_ raw: String) -> String {
+    raw
+        .replacingOccurrences(of: "&amp;", with: "&")
+        .replacingOccurrences(of: "&quot;", with: "\"")
+        .replacingOccurrences(of: "&#039;", with: "'")
+        .replacingOccurrences(of: "&apos;", with: "'")
+        .replacingOccurrences(of: "&lt;", with: "<")
+        .replacingOccurrences(of: "&gt;", with: ">")
 }

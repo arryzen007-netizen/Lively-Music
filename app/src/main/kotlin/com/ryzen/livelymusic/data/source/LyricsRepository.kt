@@ -83,7 +83,7 @@ class LyricsRepository(private val httpClient: OkHttpClient) {
             val url = "https://api.lyrics.ovh/v1/$encArtist/$encTitle"
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", "LivelyMusic/2.1.5 (ryzen)")
+                .header("User-Agent", "LivelyMusic/2.2.0 (ryzen)")
                 .build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null

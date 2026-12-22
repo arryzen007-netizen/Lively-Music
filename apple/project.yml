@@ -6,8 +6,8 @@ options:
     macOS: "13.0"
 settings:
   base:
-    MARKETING_VERSION: "2.1.5"
-    CURRENT_PROJECT_VERSION: "11"
+    MARKETING_VERSION: "2.2.0"
+    CURRENT_PROJECT_VERSION: "12"
     SWIFT_VERSION: "5.9"
 targets:
   LivelyMusic:
@@ -15,13 +15,17 @@ targets:
     platform: iOS
     sources:
       - path: LivelyMusic
+    info:
+      path: Info/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: Lively Music
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+        UIUserInterfaceStyle: Dark
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryzen.livelymusic
-        INFOPLIST_KEY_CFBundleDisplayName: Lively Music
-        INFOPLIST_KEY_UILaunchScreen_Generation: true
-        INFOPLIST_KEY_UIBackgroundModes: audio
-        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         CODE_SIGNING_ALLOWED: false
         CODE_SIGN_IDENTITY: ""
   LivelyMusicMac:
@@ -29,9 +33,13 @@ targets:
     platform: macOS
     sources:
       - path: LivelyMusic
+    info:
+      path: Info/macOS-Info.plist
+      properties:
+        CFBundleDisplayName: Lively Music
+        LSApplicationCategoryType: public.app-category.music
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryzen.livelymusic.mac
-        INFOPLIST_KEY_CFBundleDisplayName: Lively Music
         CODE_SIGNING_ALLOWED: false
         CODE_SIGN_IDENTITY: ""
