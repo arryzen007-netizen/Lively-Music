@@ -297,7 +297,7 @@ private fun DesktopAppRoot(
     val replayStats by store.replayStats.collectAsState()
     var sourceTestResults by remember { mutableStateOf<Map<AudioSourceId, SourceTestResult>>(emptyMap()) }
     var updateState by remember { mutableStateOf(UpdateCheckState()) }
-    val currentPcVersion = "2.1.0"
+    val currentPcVersion = "2.1.1"
     val dlProgress by downloader.activeProgress.collectAsState()
     val dlToast by downloader.statusMessage.collectAsState()
 
@@ -1620,7 +1620,7 @@ private fun PcNestedSettingsScreen(
                                     if (logoPainter != null) Image(painter = logoPainter, contentDescription = null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)))
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text("App created by ryzen", color = colors.emeraldGlow, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                    Text("Version 2.1.0 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
+                                    Text("Version 2.1.1 (Windows PC)", color = colors.textSecondary, fontSize = 12.sp)
                                 }
                             }
                         }
