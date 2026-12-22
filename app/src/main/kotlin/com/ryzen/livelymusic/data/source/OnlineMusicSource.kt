@@ -39,6 +39,144 @@ import kotlin.math.abs
 class OnlineMusicSource(private val httpClient: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
     private val hqCatalog = HqCatalogSource(httpClient)
+    private val artistGenreCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    companion object {
+        private val GENRE_RULES: List<Pair<String, List<String>>> = listOf(
+            "Haryanvi" to listOf(
+                "haryanvi", "masoom sharma", "dhanda nyoliwala", "khasa aala", "sumit goswami",
+                "raju punjabi", "pranjal dahiya", "mc square", "renuka panwar", "gulzaar chhaniwala",
+                "sapna choudhary", "ajay hooda", "amit saini", "rohtak", "hisar", "haryana", "jaat", "bhola",
+            ),
+            "Punjabi" to listOf(
+                "punjabi", "karan aujla", "diljit", "sidhu", "moose wala", "shubh", "ap dhillon",
+                "arjan dhillon", "guru randhawa", "amrinder gill", "b praak", "parmish", "jass manak",
+                "babbu maan", "ammy virk", "sharry mann", "gippy grewal", "harrdy sandhu", "jassi gill",
+            ),
+            "Lo-Fi & Chill" to listOf(
+                "lofi", "lo-fi", "chill", "ambient", "study beats", "slowed", "reverb", "sleep music", "instrumental",
+            ),
+            "Electronic" to listOf(
+                "electronic", "edm", "synthwave", "techno", "house", "trance", "dubstep",
+                "drum and bass", "dnb", "cyberpunk", "electro", "future bass", "320k stream", "remix",
+            ),
+            "Hip-Hop & Rap" to listOf(
+                "hip-hop", "hip hop", "rap", "trap", "drill", "freestyle", "cypher", "seedhe maut",
+                "divine", "krsna", "raftaar", "badshah", "honey singh", "eminem", "drake", "kendrick", "travis scott",
+            ),
+            "Devotional" to listOf(
+                "bhajan", "aarti", "chalisa", "mantra", "devotional", "kirtan", "hanuman", "shiv", "krishna",
+            ),
+            "Rock & Metal" to listOf(
+                "rock", "metal", "punk", "grunge", "alternative", "indie rock", "hard rock", "linkin park", "metallica",
+            ),
+            "Bollywood" to listOf(
+                "bollywood", "hindi", "arijit", "pritam", "shreya ghoshal", "jubin", "atif aslam",
+                "sonu nigam", "neha kakkar", "vishal", "ghazal", "qawwali", "t-series", "desi",
+            ),
+            "Pop" to listOf(
+                "pop", "taylor swift", "weeknd", "billie eilish", "dua lipa", "ed sheeran",
+                "justin bieber", "ariana grande", "bruno mars", "charlie puth", "selena", "shawn mendes",
+            ),
+        )
+
+        private val GENRE_QUERIES: Map<String, List<String>> = mapOf(
+            "Haryanvi" to listOf("latest haryanvi hits", "haryanvi dj songs", "top haryanvi songs"),
+            "Punjabi" to listOf("latest punjabi hits", "top punjabi songs", "punjabi party hits"),
+            "Lo-Fi & Chill" to listOf("lofi chill beats", "midnight lofi vibes", "relaxing chill instrumental"),
+            "Electronic" to listOf("electronic dance hits", "synthwave electronic mix", "edm festival hits"),
+            "Hip-Hop & Rap" to listOf("hip hop rap hits", "desi hip hop top songs", "trap rap playlist"),
+            "Devotional" to listOf("morning bhajan hits", "peaceful devotional songs", "hindi aarti bhajan"),
+            "Rock & Metal" to listOf("best rock hits", "alternative rock songs", "classic rock anthems"),
+            "Bollywood" to listOf("bollywood top 50 hits", "hindi romantic hits", "latest bollywood songs"),
+            "Pop" to listOf("global pop hits", "top english pop songs", "pop chart hits"),
+        )
+
+        fun inferLocalGenre(track: Track): String? {
+            val haystack = "${track.album} ${track.artist} ${track.title}".lowercase()
+            return GENRE_RULES.firstOrNull { (_, keywords) ->
+                keywords.any { kw -> haystack.contains(kw) }
+            }?.first
+        }
+    }
+
+    suspend fun detectGenreForTrack(track: Track): String = withContext(Dispatchers.IO) {
+        inferLocalGenre(track)?.let { return@withContext it }
+
+        val primaryArtist = track.artist.split(",", "&", "feat.", "Feat.").firstOrNull()?.trim().orEmpty()
+        if (primaryArtist.length >= 2 && !primaryArtist.equals("Unknown Artist", ignoreCase = true)) {
+            val cacheKey = primaryArtist.lowercase()
+            artistGenreCache[cacheKey]?.let { return@withContext it }
+
+            val mbGenre = runCatching {
+                val enc = java.net.URLEncoder.encode(primaryArtist, "UTF-8")
+                val url = "https://musicbrainz.org/ws/2/artist/?query=artist:$enc&fmt=json&limit=1"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "LivelyMusic/2.1.0 (ryzen)")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching null
+                    val body = resp.body?.string() ?: return@runCatching null
+                    val artists = json.parseToJsonElement(body).jsonObject["artists"]?.jsonArray
+                    val tags = artists?.firstOrNull()?.jsonObject?.get("tags")?.jsonArray
+                    tags?.mapNotNull { el ->
+                        val tObj = el.jsonObject
+                        val name = tObj["name"]?.jsonPrimitive?.content.orEmpty().trim()
+                        val count = tObj["count"]?.jsonPrimitive?.intOrNull ?: 0
+                        if (name.isBlank()) null else name to count
+                    }?.maxByOrNull { it.second }?.first?.replaceFirstChar { it.uppercase() }
+                }
+            }.getOrNull()
+
+            if (!mbGenre.isNullOrBlank()) {
+                artistGenreCache[cacheKey] = mbGenre
+                return@withContext mbGenre
+            }
+        }
+
+        // Neutral genre fallback (never the song title)
+        if (track.album.isNotBlank() && track.album.length in 3..24 &&
+            !track.album.equals("Device Storage", ignoreCase = true) &&
+            !track.album.equals("PC Music", ignoreCase = true) &&
+            !track.album.equals("Network Folder", ignoreCase = true)
+        ) {
+            return@withContext track.album
+        }
+        "Pop"
+    }
+
+    suspend fun recommendByGenre(
+        seed: Track,
+        excludeIds: Set<String> = emptySet(),
+        sourcesConfig: SourcesConfig = SourcesConfig(),
+        limit: Int = 20,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val genre = detectGenreForTrack(seed)
+        val queries = GENRE_QUERIES[genre] ?: listOf("$genre hits", "$genre songs")
+        val seedTitleKey = seed.title.lowercase().replace(Regex("[^a-z0-9]"), "").take(18)
+
+        val collected = mutableListOf<Track>()
+        for (q in queries.shuffled().take(2)) {
+            val res = if (genre == "Electronic") {
+                hqCatalog.searchAudiusTracks(q, limit = 12) +
+                    hqCatalog.searchSaavnTracks(q, limit = 10)
+            } else {
+                searchTracks(q, songsOnly = true, sourcesConfig = sourcesConfig)
+            }
+            collected.addAll(res)
+        }
+
+        collected
+            .distinctBy { it.id }
+            .filter { cand ->
+                if (cand.id == seed.id || cand.id in excludeIds) return@filter false
+                val candTitleKey = cand.title.lowercase().replace(Regex("[^a-z0-9]"), "").take(18)
+                seedTitleKey.length < 3 || candTitleKey != seedTitleKey
+            }
+            .shuffled()
+            .take(limit)
+    }
 
     private val pipedInstances = listOf(
         "https://pipedapi.kavin.rocks",
@@ -114,12 +252,15 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
     }
 
     suspend fun loadDiscoverSections(
-        topArtists: List<String> = emptyList(),
+        topGenres: List<String> = emptyList(),
         personalization: HomePersonalizationConfig = HomePersonalizationConfig(),
     ): List<HomeSection> = coroutineScope {
         val personalizedDeferred = async(Dispatchers.IO) {
-            if (!personalization.enabled || topArtists.isEmpty()) return@async emptyList()
-            hqCatalog.searchManySaavnQueries(topArtists.take(3), perQuery = 8)
+            if (!personalization.enabled || topGenres.isEmpty()) return@async emptyList()
+            val genreQueries = topGenres.take(2).flatMap { g ->
+                GENRE_QUERIES[g]?.take(2) ?: listOf("$g hits", "top $g songs")
+            }
+            hqCatalog.searchManySaavnQueries(genreQueries, perQuery = 7).shuffled()
         }
         val haryanviDeferred = async(Dispatchers.IO) {
             if (!personalization.showHaryanviCatalog) return@async emptyList()
@@ -148,12 +289,12 @@ class OnlineMusicSource(private val httpClient: OkHttpClient) {
         buildList {
             val picked = personalizedDeferred.await()
             if (picked.isNotEmpty()) {
-                val leadArtist = topArtists.firstOrNull().orEmpty()
+                val leadGenre = topGenres.firstOrNull().orEmpty()
                 add(
                     HomeSection(
                         id = "personalized_mix",
-                        title = if (leadArtist.isNotBlank()) "Inspired by $leadArtist" else "Made for Your Playback",
-                        subtitle = "Personalized 320 kbps mix from what you play",
+                        title = if (leadGenre.isNotBlank()) "More $leadGenre Picks" else "Genre Picks For You",
+                        subtitle = "Recommended from the genre you play most",
                         tracks = picked,
                     ),
                 )

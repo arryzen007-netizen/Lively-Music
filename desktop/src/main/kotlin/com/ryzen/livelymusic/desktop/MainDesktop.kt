@@ -326,7 +326,7 @@ private fun DesktopAppRoot(
         scope.launch {
             homeLoading = true
             homeSections = runCatching {
-                onlineSource.loadDiscoverSections(store.getTopPlayedArtists(3), store.homePersonalization.value)
+                onlineSource.loadDiscoverSections(store.getTopPlayedGenres(3), store.homePersonalization.value)
             }.getOrDefault(emptyList())
             homeLoading = false
         }

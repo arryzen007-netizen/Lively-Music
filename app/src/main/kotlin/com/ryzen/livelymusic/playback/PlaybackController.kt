@@ -208,11 +208,14 @@ class PlaybackController(
     fun startRadioFromTrack(track: Track) {
         scope.launch {
             _uiState.value = _uiState.value.copy(isLoadingRadio = true)
-            val seedQuery = "${track.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty()} ${track.title.take(20)}".trim()
             runCatching {
-                onlineSource.searchTracks(seedQuery, songsOnly = true)
-            }.onSuccess { results ->
-                val filtered = results.filterNot { it.id == track.id }.take(20)
+                onlineSource.recommendByGenre(
+                    seed = track,
+                    excludeIds = setOf(track.id),
+                    sourcesConfig = libraryStore.sourcesConfig.value,
+                    limit = 20,
+                )
+            }.onSuccess { filtered ->
                 if (filtered.isNotEmpty()) {
                     val isSameTrack = _uiState.value.currentTrack?.id == track.id
                     if (isSameTrack) {
@@ -533,9 +536,15 @@ class PlaybackController(
     private fun loadAndPlaySimilarAuto(seed: Track) {
         scope.launch {
             val noRepeat = libraryStore.playerPrefs.value.noRepeatSession
-            val q = seed.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty().ifBlank { seed.title }
-            val results = runCatching { onlineSource.searchTracks(q, songsOnly = true) }.getOrDefault(emptyList())
-            val fresh = results.filter { it.id != seed.id && (!noRepeat || it.id !in sessionPlayedIds) }.take(12)
+            val excludes = if (noRepeat) sessionPlayedIds.toSet() + seed.id else setOf(seed.id)
+            val fresh = runCatching {
+                onlineSource.recommendByGenre(
+                    seed = seed,
+                    excludeIds = excludes,
+                    sourcesConfig = libraryStore.sourcesConfig.value,
+                    limit = 12,
+                )
+            }.getOrDefault(emptyList())
             if (fresh.isNotEmpty()) {
                 val currentQueue = _uiState.value.queue
                 val startAt = currentQueue.size

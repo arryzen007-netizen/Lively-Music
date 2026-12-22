@@ -209,9 +209,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshHome() {
         viewModelScope.launch {
             _homeState.value = _homeState.value.copy(isLoading = true, error = null)
-            val topArtists = libraryStore.getTopPlayedArtists(limit = 3)
+            val topGenres = libraryStore.getTopPlayedGenres(limit = 3)
             val prefs = libraryStore.homePersonalization.value
-            runCatching { onlineSource.loadDiscoverSections(topArtists, prefs) }
+            runCatching { onlineSource.loadDiscoverSections(topGenres, prefs) }
                 .onSuccess { sections ->
                     _homeState.value = HomeUiState(
                         sections = sections,

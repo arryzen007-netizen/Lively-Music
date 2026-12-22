@@ -197,10 +197,15 @@ class DesktopPlayerController(
     fun startRadioFromTrack(track: Track) {
         scope.launch {
             _uiState.value = _uiState.value.copy(isLoadingRadio = true)
-            val query = "${track.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty()} ${track.title.take(20)}".trim()
-            runCatching { onlineSource.searchTracks(query, songsOnly = true) }
-                .onSuccess { results ->
-                    val fresh = results.filterNot { it.id == track.id }.take(20)
+            runCatching {
+                onlineSource.recommendByGenre(
+                    seed = track,
+                    excludeIds = setOf(track.id),
+                    sourcesConfig = store.sourcesConfig.value,
+                    limit = 20,
+                )
+            }
+                .onSuccess { fresh ->
                     if (fresh.isNotEmpty()) {
                         if (_uiState.value.currentTrack?.id == track.id) {
                             _uiState.value = _uiState.value.copy(queue = listOf(track) + fresh, currentIndex = 0, isLoadingRadio = false)
@@ -492,11 +497,15 @@ class DesktopPlayerController(
             scope.launch {
                 val seed = s.currentTrack
                 val noRepeat = store.playerPrefs.value.noRepeatSession
-                val q = seed.artist.split(",", "&", "feat.").firstOrNull()?.trim().orEmpty().ifBlank { seed.title }
-                val fresh = runCatching { onlineSource.searchTracks(q, songsOnly = true) }
-                    .getOrDefault(emptyList())
-                    .filter { it.id != seed.id && (!noRepeat || it.id !in sessionPlayedIds) }
-                    .take(12)
+                val excludes = if (noRepeat) sessionPlayedIds.toSet() + seed.id else setOf(seed.id)
+                val fresh = runCatching {
+                    onlineSource.recommendByGenre(
+                        seed = seed,
+                        excludeIds = excludes,
+                        sourcesConfig = store.sourcesConfig.value,
+                        limit = 12,
+                    )
+                }.getOrDefault(emptyList())
                 if (fresh.isNotEmpty()) {
                     val curQ = _uiState.value.queue
                     startIndex(curQ.size, curQ + fresh, crossfade = false)

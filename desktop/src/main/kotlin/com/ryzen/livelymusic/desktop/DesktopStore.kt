@@ -16,6 +16,7 @@ import com.ryzen.livelymusic.data.model.SourcesConfig
 import com.ryzen.livelymusic.data.model.Track
 import com.ryzen.livelymusic.data.model.TrackSource
 import com.ryzen.livelymusic.data.model.UserPlaylist
+import com.ryzen.livelymusic.data.source.OnlineMusicSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,7 @@ private data class DesktopPersistedState(
     val likedIds: List<String> = emptyList(),
     val recentIds: List<String> = emptyList(),
     val artistPlayCounts: Map<String, Int> = emptyMap(),
+    val genrePlayCounts: Map<String, Int> = emptyMap(),
     val trackPlayCounts: Map<String, Int> = emptyMap(),
     val totalListenMs: Long = 0L,
     val playlists: List<UserPlaylist> = emptyList(),
@@ -41,7 +43,7 @@ private data class DesktopPersistedState(
     val glassIntensity: GlassIntensity = GlassIntensity.BALANCED,
     val themePreset: AppThemePreset = AppThemePreset.LIQUID_EMERALD,
     val dynamicArtworkGlow: Boolean = true,
-    val crossfadeSeconds: Int = 4,
+    val crossfadeSeconds: Int = 0,
     val cacheSizeMb: Int = 512,
     val equalizerConfig: EqualizerConfig = EqualizerConfig(),
     val homePersonalization: HomePersonalizationConfig = HomePersonalizationConfig(),
@@ -162,13 +164,23 @@ class DesktopStore {
             .map { it.key }
             .take(limit)
 
+    fun getTopPlayedGenres(limit: Int = 3): List<String> =
+        state.genrePlayCounts.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+
     @Synchronized
     fun recordPlayed(track: Track) {
         val updatedKnown = state.knownTracks.toMutableMap().apply { put(track.id, track) }
         val updatedRecent = (listOf(track.id) + state.recentIds.filterNot { it == track.id }).take(40)
         val counts = state.artistPlayCounts.toMutableMap()
+        val genreCounts = state.genrePlayCounts.toMutableMap()
         val trackCounts = state.trackPlayCounts.toMutableMap()
         trackCounts[track.id] = (trackCounts[track.id] ?: 0) + 1
+        OnlineMusicSource.inferLocalGenre(track)?.let { g ->
+            genreCounts[g] = (genreCounts[g] ?: 0) + 1
+        }
         track.artist.split(",", "&", "feat.", "Feat.")
             .map { it.trim() }
             .filter { it.length >= 2 && !it.equals("Unknown Artist", ignoreCase = true) }
@@ -179,6 +191,7 @@ class DesktopStore {
                 knownTracks = updatedKnown,
                 recentIds = updatedRecent,
                 artistPlayCounts = counts,
+                genrePlayCounts = genreCounts,
                 trackPlayCounts = trackCounts,
             ),
         )
@@ -196,6 +209,7 @@ class DesktopStore {
             state.copy(
                 recentIds = emptyList(),
                 artistPlayCounts = emptyMap(),
+                genrePlayCounts = emptyMap(),
                 trackPlayCounts = emptyMap(),
                 totalListenMs = 0L,
             ),
@@ -312,6 +326,7 @@ class DesktopStore {
                 likedIds = (imported.likedIds + state.likedIds).distinct(),
                 recentIds = (imported.recentIds + state.recentIds).distinct().take(40),
                 artistPlayCounts = imported.artistPlayCounts.ifEmpty { state.artistPlayCounts },
+                genrePlayCounts = imported.genrePlayCounts.ifEmpty { state.genrePlayCounts },
                 trackPlayCounts = imported.trackPlayCounts.ifEmpty { state.trackPlayCounts },
                 totalListenMs = maxOf(state.totalListenMs, imported.totalListenMs),
                 playlists = mergedPlaylists,
