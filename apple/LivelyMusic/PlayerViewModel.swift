@@ -88,7 +88,7 @@ final class PlayerViewModel: ObservableObject {
         homeTracks = await api.searchTracks(query: "latest hits 2026", prefs: prefs)
         if let topGenre {
             homeGenreLabel = "Top Genre: \(topGenre)"
-            recommendedTracks = await api.recommendByGenre(genre: topGenre, excludeIds: Set(homeTracks.map(\.id)), prefs: prefs)
+            recommendedTracks = await api.recommendByGenre(topGenre, excludeIds: Set(homeTracks.map(\.id)), prefs: prefs)
         } else {
             homeGenreLabel = "Fresh Picks"
             recommendedTracks = await api.searchTracks(query: "chill lofi pop", prefs: prefs)
