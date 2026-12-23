@@ -40,7 +40,11 @@ jobs:
           sparse-checkout-cone-mode: true
 
       - name: Install XcodeGen
-        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+        run: |
+          curl -sSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o xcodegen.zip
+          unzip -q xcodegen.zip
+          cd xcodegen && sudo ./install.sh
+          rm -rf xcodegen xcodegen.zip
 
       - name: Generate Xcode Project
         working-directory: apple
@@ -64,6 +68,7 @@ jobs:
       - name: Build Unsigned macOS App
         working-directory: apple
         run: |
+          OUT_ZIP="$PWD/build/Lively-Music-macOS.zip"
           xcodebuild -project LivelyMusic.xcodeproj \
             -scheme LivelyMusicMac \
             -configuration Release \
@@ -71,19 +76,21 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             -derivedDataPath build/mac \
             build
-          cd build/mac/Build/Products/Release && zip -r ../../../Lively-Music-macOS.zip LivelyMusicMac.app
+          cd build/mac/Build/Products/Release && zip -r "$OUT_ZIP" LivelyMusicMac.app
 
       - name: Upload iOS Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Lively-Music-iOS-unsigned
           path: apple/build/Lively-Music-iOS-unsigned.ipa
+          if-no-files-found: error
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Lively-Music-macOS
           path: apple/build/Lively-Music-macOS.zip
+          if-no-files-found: error
 
       - name: Attach Apple Builds to GitHub Release
         env:
