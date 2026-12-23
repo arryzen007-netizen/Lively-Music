@@ -2,6 +2,17 @@ name: Build Apple Devices (iOS & macOS)
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS runner label"
+        required: false
+        default: "macos-15-intel"
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26-intel
+          - macos-latest
   release:
     types: [published]
   push:
@@ -20,7 +31,7 @@ permissions:
 
 jobs:
   build-ios-macos:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +95,7 @@ jobs:
             gh release upload "$TAG" \
               apple/build/Lively-Music-iOS-unsigned.ipa \
               apple/build/Lively-Music-macOS.zip \
-              --clobber || true
+              --clobber
           else
             echo "No release tag found; skipped release upload."
           fi
